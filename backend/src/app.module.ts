@@ -8,6 +8,8 @@ import { UsersModule } from './users/users.module.js';
 import { ChildrenModule } from './children/children.module.js';
 import { DonationTargetModule } from './donation-target/donation-target.module.js';
 import { DonationReportsModule } from './donation-reports/donation-reports.module.js';
+import { NeedsModule } from './needs/needs.module.js';
+import { ActivitiesModule } from './activities/activities.module.js';
 
 @Module({
   imports: [
@@ -18,6 +20,8 @@ import { DonationReportsModule } from './donation-reports/donation-reports.modul
   DonationsModule,
   DonationTargetModule,
   DonationReportsModule,
+  NeedsModule,
+  ActivitiesModule,
 ],
   controllers: [AppController],
   providers: [AppService],
