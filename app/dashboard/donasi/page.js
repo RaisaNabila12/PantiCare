@@ -1,199 +1,286 @@
-
 'use client';
 
 import { useEffect, useState } from 'react';
-import { getDonasi, saveDonasi, rupiah } from '../../lib/donasi';
+import { apiRequest } from '../../lib/api';
+
+function rupiah(value) {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(Number(value) || 0);
+}
+
+function formatTanggal(value) {
+  if (!value) return '-';
+
+  return new Date(value).toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function statusLabel(status) {
+  const labels = {
+    PENDING: 'Menunggu',
+    VERIFIED: 'Diterima',
+    REJECTED: 'Ditolak',
+  };
+
+  return labels[status] || status || 'Menunggu';
+}
 
 export default function DonasiPage() {
   const [donasi, setDonasi] = useState([]);
-  const [role, setRole] = useState('pengguna');
+  const [role, setRole] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [updatingId, setUpdatingId] = useState(null);
 
-  useEffect(() => {
-    setRole(localStorage.getItem('panticare_role') || 'pengguna');
-  }, []);
+  async function loadDonasi() {
+    try {
+      setError('');
 
-  const verified = donasi.filter((d) =>
-    ['Diterima', 'Tercatat'].includes(d.status)
-  );
+      const data = await apiRequest('/donations');
 
-  function updateStatus(id, status) {
-    if (role !== 'admin') return;
-
-    saveDonasi(
-      getDonasi().map((d) =>
-        d.id === id ? { ...d, status } : d
-      )
-    );
-  }
-
-  function exportCSV() {
-    const rows = [
-      [
-        'ID',
-        'Donatur',
-        'Nominal',
-        'Metode',
-        'Tanggal',
-        'Status',
-        ...(role === 'admin' ? ['Verifikasi'] : []),
-      ],
-      ...donasi.map((d) => [
-        d.id,
-        d.donatur,
-        d.jumlah,
-        d.metode,
-        d.tanggal,
-        d.status,
-      ]),
-    ];
-
-    const csv =
-      '\uFEFF' +
-      rows
-        .map((r) =>
-          r
-            .map(
-              (v) =>
-                '"' + String(v ?? '').replace(/"/g, '""') + '"'
-            )
-            .join(',')
-        )
-        .join('\r\n');
-
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(
-      new Blob([csv], { type: 'text/csv;charset=utf-8' })
-    );
-    a.download = 'laporan-donasi.csv';
-    a.click();
-    URL.revokeObjectURL(a.href);
+      setDonasi(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setError(err.message || 'Gagal mengambil data donasi.');
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
-    const refresh = () => setDonasi(getDonasi());
-
-    refresh();
-
-    window.addEventListener('storage', refresh);
-    window.addEventListener('panticare-donasi-update', refresh);
-
-    return () => {
-      window.removeEventListener('storage', refresh);
-      window.removeEventListener('panticare-donasi-update', refresh);
-    };
+    const currentRole = localStorage.getItem('panticare_role');
+    setRole(currentRole);
+    loadDonasi();
   }, []);
+
+  const totalTerkumpul = donasi
+    .filter((item) => item.status === 'VERIFIED')
+    .reduce(
+      (total, item) => total + Number(item.amount || 0),
+      0
+    );
+
+  async function updateStatus(id, status) {
+    if (role !== 'ADMIN') return;
+
+    try {
+      setUpdatingId(id);
+      setError('');
+
+      await apiRequest(`/donations/${id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+
+      await loadDonasi();
+    } catch (err) {
+      setError(
+        err.message || 'Gagal memperbarui status verifikasi.'
+      );
+    } finally {
+      setUpdatingId(null);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-500">
+        Memuat data donasi...
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
+      {/* Judul halaman */}
       <div>
         <h1 className="text-2xl font-bold text-slate-900">
           Pencatatan Donasi
         </h1>
         <p className="text-sm text-slate-500">
-          Rekapitulasi donasi PantiCare (mode demo).
+          Rekapitulasi donasi PantiCare.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {[
-          [
-            'Total Terkumpul',
-            rupiah(
-              verified.reduce(
-                (a, b) => a + Number(b.jumlah),
-                0
-              )
-            ),
-          ],
-          ['Jumlah Transaksi', `${donasi.length} Transaksi`],
-          ['Status Laporan', 'Tercatat (Demo)'],
-        ].map(([k, v]) => (
-          <div
-            key={k}
-            className="bg-white p-5 rounded-2xl border border-slate-200"
+      {/* Pesan error */}
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {error}
+          <button
+            type="button"
+            onClick={loadDonasi}
+            className="ml-2 font-semibold underline"
           >
-            <p className="text-xs font-semibold text-slate-500">
-              {k}
-            </p>
-            <p className="text-xl font-bold text-emerald-600 mt-1">
-              {v}
-            </p>
-          </div>
-        ))}
-      </div>
-
-      {role === 'admin' && (
-        <button
-          onClick={exportCSV}
-          className="bg-emerald-600 text-white rounded-xl px-5 py-3"
-        >
-          Unduh Laporan CSV (Excel)
-        </button>
+            Coba lagi
+          </button>
+        </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-sm">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-            <tr>
-              {[
-                'Donatur',
-                'Jumlah Donasi',
-                'Metode Pembayaran',
-                'Tanggal',
-                'Status',
-                ...(role === 'admin' ? ['Verifikasi'] : []),
-              ].map((v) => (
-                <th key={v} className="p-4">
-                  {v}
+      {/* Ringkasan donasi */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          <p className="text-xs font-semibold text-slate-500">
+            Total Terkumpul
+          </p>
+          <p className="mt-1 text-xl font-bold text-emerald-600">
+            {rupiah(totalTerkumpul)}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          <p className="text-xs font-semibold text-slate-500">
+            Jumlah Transaksi
+          </p>
+          <p className="mt-1 text-xl font-bold text-emerald-600">
+            {donasi.length} Transaksi
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          <p className="text-xs font-semibold text-slate-500">
+            Status Laporan
+          </p>
+          <p className="mt-1 text-xl font-bold text-emerald-600">
+            Tercatat
+          </p>
+        </div>
+      </div>
+
+      {/* Tabel donasi */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1000px] text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+              <tr>
+                <th className="p-4 font-semibold">
+                  Donatur
                 </th>
-              ))}
-            </tr>
-          </thead>
+                <th className="p-4 font-semibold">
+                  Jumlah Donasi
+                </th>
+                <th className="p-4 font-semibold">
+                  Metode Pembayaran
+                </th>
+                <th className="p-4 font-semibold">
+                  Tanggal
+                </th>
+                <th className="p-4 font-semibold">
+                  Status
+                </th>
 
-          <tbody className="divide-y divide-slate-100">
-            {donasi.map((d) => (
-              <tr key={d.id}>
-                <td className="p-4 font-semibold">
-                  {d.donatur}
-                </td>
-
-                <td className="p-4 text-emerald-600 font-bold">
-                  {rupiah(d.jumlah)}
-                </td>
-
-                <td className="p-4">{d.metode}</td>
-
-                <td className="p-4">{d.tanggal}</td>
-
-                <td className="p-4">
-                  {d.status || 'Tercatat'}
-                </td>
-
-                {role === 'admin' && (
-                  <td className="p-4">
-                    <select
-                      aria-label="Verifikasi donasi"
-                      className="border rounded-lg p-2"
-                      value={d.status || 'Menunggu'}
-                      onChange={(e) =>
-                        updateStatus(d.id, e.target.value)
-                      }
-                    >
-                      {[
-                        'Menunggu',
-                        'Diterima',
-                        'Ditolak',
-                        'Tercatat',
-                      ].map((x) => (
-                        <option key={x}>{x}</option>
-                      ))}
-                    </select>
-                  </td>
+                {role === 'ADMIN' && (
+                  <th className="p-4 font-semibold">
+                    Verifikasi
+                  </th>
                 )}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+
+            <tbody className="divide-y divide-slate-100">
+              {donasi.length > 0 ? (
+                donasi.map((item) => (
+                  <tr
+                    key={item.id}
+                    className="transition-colors hover:bg-slate-50/70"
+                  >
+                    {/* Donatur */}
+                    <td className="p-4 font-semibold text-slate-800">
+                      {item.user?.name || 'Donatur'}
+                    </td>
+
+                    {/* Jumlah donasi */}
+                    <td className="p-4 font-bold text-emerald-600">
+                      {rupiah(item.amount)}
+                    </td>
+
+                    {/* Metode pembayaran */}
+                    <td className="p-4 text-slate-600">
+                      {item.paymentMethod || '-'}
+                    </td>
+
+                    {/* Tanggal */}
+                    <td className="p-4 text-slate-600">
+                      {formatTanggal(item.createdAt)}
+                    </td>
+
+                    {/* Kolom status */}
+                    <td className="p-4">
+                      <span
+                        className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${
+                          item.status === 'VERIFIED'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : item.status === 'REJECTED'
+                              ? 'bg-red-50 text-red-700'
+                              : 'bg-amber-50 text-amber-700'
+                        }`}
+                      >
+                        {statusLabel(item.status)}
+                      </span>
+                    </td>
+
+                    {/* Kolom verifikasi khusus admin */}
+                    {role === 'ADMIN' && (
+                      <td className="p-4">
+                        <select
+                          aria-label={`Verifikasi donasi ${item.id}`}
+                          value={item.status || 'PENDING'}
+                          disabled={updatingId === item.id}
+                          onChange={(e) =>
+                            updateStatus(
+                              item.id,
+                              e.target.value
+                            )
+                          }
+                          className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <option value="PENDING">
+                            Menunggu
+                          </option>
+                          <option value="VERIFIED">
+                            Diterima
+                          </option>
+                          <option value="REJECTED">
+                            Ditolak
+                          </option>
+                        </select>
+
+                        {updatingId === item.id && (
+                          <p className="mt-1 text-xs text-slate-400">
+                            Menyimpan...
+                          </p>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td
+                    colSpan={role === 'ADMIN' ? 6 : 5}
+                    className="p-10 text-center text-slate-500"
+                  >
+                    Belum ada data donasi.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="border-t border-slate-100 bg-slate-50/50 px-5 py-4">
+          <p className="text-xs text-slate-500">
+            Menampilkan{' '}
+            <span className="font-semibold text-slate-700">
+              {donasi.length}
+            </span>{' '}
+            transaksi donasi.
+          </p>
+        </div>
       </div>
     </div>
   );

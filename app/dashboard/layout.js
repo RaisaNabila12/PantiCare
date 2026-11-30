@@ -34,7 +34,14 @@ export default function DashboardLayout({ children }) {
   const [notifications, setNotifications] = useState([]);
 
   useEffect(() => {
-    setRole(localStorage.getItem('panticare_role') || 'admin');
+    const backendRole = localStorage.getItem('panticare_role');
+          if (backendRole === 'ADMIN') {
+            setRole('admin');
+} else if (backendRole === 'USER') {
+  setRole('pengguna');
+} else {
+  setRole(null);
+}
 
     const refresh = () => {
       const ds = getDonasi()

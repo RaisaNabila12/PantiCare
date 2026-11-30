@@ -12,6 +12,7 @@ import {
   MapPin,
   Building2,
 } from 'lucide-react';
+import { apiRequest } from '@/app/lib/api';
 
 const emptyProfile = {
   nama: '',
@@ -22,42 +23,69 @@ const emptyProfile = {
 };
 
 export default function ProfilPage() {
-  const [role, setRole] = useState('admin');
+  const [role, setRole] = useState('USER');
   const [form, setForm] = useState(emptyProfile);
   const [photo, setPhoto] = useState('');
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
   const [photoError, setPhotoError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const fileRef = useRef(null);
 
   useEffect(() => {
-    const r = localStorage.getItem('panticare_role') || 'admin';
-    setRole(r);
+    async function loadProfile() {
+      const currentRole = localStorage.getItem('panticare_role') || 'USER';
+      setRole(currentRole);
 
-    const u = JSON.parse(localStorage.getItem('panticare_user') || '{}');
-    const stored = JSON.parse(
-      localStorage.getItem('panticare_profil_' + r) || '{}'
-    );
+      const user = JSON.parse(
+        localStorage.getItem('panticare_user') || '{}'
+      );
 
-    setForm({
-      nama:
-        stored.nama ||
-        u.name ||
-        (r === 'admin' ? 'Admin PantiCare' : 'Pengguna PantiCare'),
-      email:
-        stored.email ||
-        u.email ||
-        (r === 'admin' ? 'admin@panticare.org' : ''),
-      telepon: stored.telepon || '',
-      alamat:
-        stored.alamat ||
-        (r === 'admin' ? 'Jl. Merdeka No. 45, Banda Aceh' : ''),
-      panti:
-        stored.panti ||
-        (r === 'admin' ? 'Panti Asuhan Kasih Bunda' : ''),
-    });
+      const stored = JSON.parse(
+        localStorage.getItem('panticare_profil_' + currentRole) || '{}'
+      );
 
-    setPhoto(localStorage.getItem('panticare_foto_' + r) || '');
+      setPhoto(
+        localStorage.getItem('panticare_foto_' + currentRole) || ''
+      );
+
+      try {
+        const data = await apiRequest('/users/profile');
+
+        setForm({
+          nama: data.name || '',
+          email: data.email || '',
+          telepon: stored.telepon || '',
+          alamat: stored.alamat || '',
+          panti: stored.panti || '',
+        });
+
+        localStorage.setItem(
+          'panticare_user',
+          JSON.stringify({
+            ...user,
+            ...data,
+          })
+        );
+      } catch (err) {
+        setError(err.message || 'Gagal mengambil data profil.');
+
+        setForm({
+          ...emptyProfile,
+          nama: user.name || stored.nama || '',
+          email: user.email || stored.email || '',
+          telepon: stored.telepon || '',
+          alamat: stored.alamat || '',
+          panti: stored.panti || '',
+        });
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    loadProfile();
   }, []);
 
   const fields = [
@@ -65,24 +93,56 @@ export default function ProfilPage() {
     ['email', 'Email'],
     ['telepon', 'Nomor Telepon'],
     ['alamat', 'Alamat'],
-    ...(role === 'admin' ? [['panti', 'Nama Panti Asuhan']] : []),
+    ...(role === 'ADMIN' ? [['panti', 'Nama Panti Asuhan']] : []),
   ];
 
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault();
+    setSaving(true);
+    setError('');
+    setSaved(false);
 
-    localStorage.setItem(
-      'panticare_profil_' + role,
-      JSON.stringify(form)
-    );
+    try {
+      const data = await apiRequest('/users/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: form.nama,
+          email: form.email,
+        }),
+      });
 
-    localStorage.setItem(
-      'panticare_user',
-      JSON.stringify({ name: form.nama, email: form.email })
-    );
+      const updatedForm = {
+        ...form,
+        nama: data.name || form.nama,
+        email: data.email || form.email,
+      };
 
-    setEditing(false);
-    setSaved(true);
+      setForm(updatedForm);
+
+      localStorage.setItem(
+        'panticare_profil_' + role,
+        JSON.stringify(updatedForm)
+      );
+
+      const oldUser = JSON.parse(
+        localStorage.getItem('panticare_user') || '{}'
+      );
+
+      localStorage.setItem(
+        'panticare_user',
+        JSON.stringify({
+          ...oldUser,
+          ...data,
+        })
+      );
+
+      setEditing(false);
+      setSaved(true);
+    } catch (err) {
+      setError(err.message || 'Gagal menyimpan perubahan profil.');
+    } finally {
+      setSaving(false);
+    }
   }
 
   function uploadPhoto(e) {
@@ -93,11 +153,13 @@ export default function ProfilPage() {
 
     if (!file.type.startsWith('image/')) {
       setPhotoError('Pilih file gambar seperti JPG atau PNG.');
+      e.target.value = '';
       return;
     }
 
     if (file.size > 3 * 1024 * 1024) {
       setPhotoError('Ukuran foto maksimal 3 MB.');
+      e.target.value = '';
       return;
     }
 
@@ -105,7 +167,10 @@ export default function ProfilPage() {
 
     reader.onload = () => {
       try {
-        localStorage.setItem('panticare_foto_' + role, reader.result);
+        localStorage.setItem(
+          'panticare_foto_' + role,
+          reader.result
+        );
         setPhoto(reader.result);
         setSaved(true);
       } catch {
@@ -133,16 +198,30 @@ export default function ProfilPage() {
     .join('')
     .toUpperCase();
 
+  if (loading) {
+    return (
+      <div className="py-10 text-center text-sm text-slate-500">
+        Memuat profil...
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-3xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">
-          Profil {role === 'admin' ? 'Admin' : 'Pengguna'}
+          Profil {role === 'ADMIN' ? 'Admin' : 'Pengguna'}
         </h1>
         <p className="mt-1 text-sm text-slate-500">
           Informasi akun dan identitas profil Anda.
         </p>
       </div>
+
+      {error && (
+        <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">
+          {error}
+        </p>
+      )}
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="h-28 bg-gradient-to-r from-emerald-700 to-teal-500" />
@@ -185,6 +264,7 @@ export default function ProfilPage() {
               <button
                 onClick={() => {
                   setSaved(false);
+                  setError('');
                   setEditing(true);
                 }}
                 className="mb-1 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
@@ -200,7 +280,7 @@ export default function ProfilPage() {
               {form.nama || 'Nama belum diatur'}
             </h2>
             <p className="text-sm text-slate-500">
-              {role === 'admin' ? 'Pengurus Panti' : 'Donatur'} · {form.email}
+              {role === 'ADMIN' ? 'Pengurus Panti' : 'Donatur'} · {form.email}
             </p>
           </div>
 
@@ -276,10 +356,11 @@ export default function ProfilPage() {
           <div className="flex flex-wrap gap-2">
             <button
               type="submit"
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-700"
+              disabled={saving}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Save size={16} />
-              Simpan Perubahan
+              {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
             </button>
 
             <button
@@ -303,7 +384,7 @@ export default function ProfilPage() {
               [Mail, 'Email', form.email],
               [Phone, 'Nomor Telepon', form.telepon],
               [MapPin, 'Alamat', form.alamat],
-              ...(role === 'admin'
+              ...(role === 'ADMIN'
                 ? [[Building2, 'Nama Panti Asuhan', form.panti]]
                 : []),
             ].map(([Icon, label, value]) => (
@@ -328,7 +409,7 @@ export default function ProfilPage() {
 
       {saved && (
         <p role="status" className="text-sm font-medium text-emerald-700">
-          Perubahan profil berhasil disimpan di browser ini.
+          Perubahan profil berhasil disimpan.
         </p>
       )}
     </div>

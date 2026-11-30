@@ -1,10 +1,10 @@
-
 'use client';
 
 import { useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Heart, ChevronDown } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { apiRequest } from '../lib/api';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -14,24 +14,12 @@ export default function LoginPage() {
     password: '',
   });
 
-  const [role, setRole] = useState('admin');
+  const [role, setRole] = useState('ADMIN');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState({
     type: '',
     text: '',
   });
-
-  const saveLoginData = (token) => {
-    localStorage.setItem('token', token);
-    localStorage.setItem('panticare_role', role);
-    localStorage.setItem(
-      'panticare_user',
-      JSON.stringify({
-        name: formData.email.split('@')[0],
-        email: formData.email,
-      })
-    );
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -41,49 +29,36 @@ export default function LoginPage() {
     setLoading(true);
     setMessage({ type: '', text: '' });
 
-    // Mode demo frontend
-    // Login simulasi tanpa membutuhkan backend.
-    const demoLogin = () => {
-      saveLoginData('demo-auth-token');
-
-      setMessage({
-        type: 'success',
-        text: 'Login Berhasil (Mode Demo)! Mengalihkan...',
-      });
-
-      setTimeout(() => {
-        router.push('/dashboard');
-      }, 1000);
-    };
-
     try {
-      const apiUrl =
-        process.env.NEXT_PUBLIC_API_URL ||
-        'http://localhost:5000/api';
-
-      const res = await fetch(`${apiUrl}/login`, {
+      const data = await apiRequest('/auth/login', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
         body: JSON.stringify(formData),
       });
 
-      if (!res.ok) {
-        throw new Error('Gagal login ke server API');
+      if (data.data.role !== role) {
+        throw new Error(
+          'Role yang dipilih tidak sesuai dengan role akun Anda.'
+        );
       }
 
-      const data = await res.json();
-
-      saveLoginData(data.token || 'demo-token');
-      router.push('/dashboard');
-    } catch (err) {
-      console.warn(
-        'Backend belum tersedia, menggunakan mode demo:',
-        err.message
+      localStorage.setItem('token', data.access_token);
+      localStorage.setItem('panticare_role', data.data.role);
+      localStorage.setItem(
+        'panticare_user',
+        JSON.stringify(data.data)
       );
 
-      demoLogin();
+      setMessage({
+        type: 'success',
+        text: 'Login berhasil! Mengalihkan...',
+      });
+
+      router.push('/dashboard');
+    } catch (err) {
+      setMessage({
+        type: 'error',
+        text: err.message || 'Email atau password salah.',
+      });
     } finally {
       setLoading(false);
     }
@@ -156,18 +131,22 @@ export default function LoginPage() {
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Role */}
             <div className="relative">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Masuk sebagai
+              </label>
+
               <select
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
                 className="w-full appearance-none border border-slate-200 rounded-xl py-3 pl-3 pr-12 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
               >
-                <option value="admin">Admin</option>
-                <option value="pengguna">Pengguna / Donatur</option>
+                <option value="ADMIN">Admin</option>
+                <option value="USER">Pengguna / Donatur</option>
               </select>
 
               <ChevronDown
                 size={18}
-                className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-500"
+                className="pointer-events-none absolute right-4 bottom-3 text-slate-500"
               />
             </div>
 
