@@ -1,4 +1,3 @@
-
 'use client';
 
 import Link from 'next/link';
@@ -29,19 +28,21 @@ import {
 export default function DashboardLayout({ children }) {
   const pathname = usePathname();
   const router = useRouter();
+
   const [role, setRole] = useState(null);
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState([]);
 
   useEffect(() => {
     const backendRole = localStorage.getItem('panticare_role');
-          if (backendRole === 'ADMIN') {
-            setRole('admin');
-} else if (backendRole === 'USER') {
-  setRole('pengguna');
-} else {
-  setRole(null);
-}
+
+    if (backendRole === 'ADMIN') {
+      setRole('admin');
+    } else if (backendRole === 'USER') {
+      setRole('pengguna');
+    } else {
+      setRole(null);
+    }
 
     const refresh = () => {
       const ds = getDonasi()
@@ -55,7 +56,11 @@ export default function DashboardLayout({ children }) {
         }));
 
       const ks = readLocal('panticare_kebutuhan', INITIAL_KEBUTUHAN)
-        .filter((k) => k.prioritas === 'Sangat Tinggi' && k.status !== 'Terpenuhi')
+        .filter(
+          (k) =>
+            k.prioritas === 'Sangat Tinggi' &&
+            k.status !== 'Terpenuhi'
+        )
         .slice(0, 3)
         .map((k) => ({
           id: 'k' + k.id,
@@ -69,9 +74,18 @@ export default function DashboardLayout({ children }) {
       const es = readLocal('panticare_kegiatan', INITIAL_KEGIATAN)
         .filter((k) => {
           const d = new Date(`${k.tanggal}T00:00:00`);
+
           return (
-            d >= new Date(now.getFullYear(), now.getMonth(), now.getDate()) &&
-            d <= new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7)
+            d >= new Date(
+              now.getFullYear(),
+              now.getMonth(),
+              now.getDate()
+            ) &&
+            d <= new Date(
+              now.getFullYear(),
+              now.getMonth(),
+              now.getDate() + 7
+            )
           );
         })
         .slice(0, 3)
@@ -102,11 +116,26 @@ export default function DashboardLayout({ children }) {
     { name: 'Dashboard', path: '/dashboard', icon: BarChart3 },
     { name: 'Data Anak', path: '/dashboard/data-anak', icon: Baby },
     { name: 'Donasi', path: '/dashboard/donasi', icon: CircleDollarSign },
+
     ...(role === 'pengguna'
-      ? [{ name: 'Buat Donasi', path: '/dashboard/buat-donasi', icon: Heart }]
+      ? [
+          {
+            name: 'Buat Donasi',
+            path: '/dashboard/buat-donasi',
+            icon: Heart,
+          },
+        ]
       : []),
+
     { name: 'Target Donasi', path: '/dashboard/target-donasi', icon: Target },
-    { name: 'Laporan Donasi', path: '/dashboard/laporan-donasi', icon: FileBarChart },
+
+    // ADMIN dan USER sama-sama dapat melihat laporan donasi.
+    {
+      name: 'Laporan Donasi',
+      path: '/dashboard/laporan-donasi',
+      icon: FileBarChart,
+    },
+
     { name: 'Kebutuhan', path: '/dashboard/kebutuhan', icon: Package },
     { name: 'Kegiatan', path: '/dashboard/kegiatan', icon: CalendarDays },
     { name: 'Profil', path: '/dashboard/profil', icon: UserRound },
@@ -115,6 +144,7 @@ export default function DashboardLayout({ children }) {
   const handleLogout = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('panticare_role');
+    localStorage.removeItem('panticare_user');
     router.push('/login');
   };
 
@@ -174,6 +204,7 @@ export default function DashboardLayout({ children }) {
             >
               <Bell size={18} />
               Notifikasi
+
               {notifications.length > 0 && (
                 <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] text-white">
                   {notifications.length}
@@ -185,11 +216,14 @@ export default function DashboardLayout({ children }) {
               <div className="absolute right-0 z-40 mt-2 w-[min(90vw,360px)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
                 <div className="flex items-center justify-between border-b p-4">
                   <div>
-                    <p className="font-bold text-slate-900">Notifikasi</p>
+                    <p className="font-bold text-slate-900">
+                      Notifikasi
+                    </p>
                     <p className="text-xs text-slate-500">
                       Informasi yang perlu diperhatikan
                     </p>
                   </div>
+
                   <button
                     onClick={() => setShowNotifications(false)}
                     aria-label="Tutup"
@@ -228,8 +262,8 @@ export default function DashboardLayout({ children }) {
 
         {role === 'pengguna' && (
           <p className="mb-5 text-sm bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-3">
-            Mode Pengguna: data panti hanya dapat dilihat. Anda dapat mengubah
-            profil dan melakukan donasi.
+            Mode Pengguna: data panti hanya dapat dilihat. Anda dapat
+            mengubah profil, melihat laporan donasi, dan melakukan donasi.
           </p>
         )}
 

@@ -11,7 +11,7 @@ import { Roles } from '../auth/roles.decorator.js';
 
 @Controller('donation-reports')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('ADMIN')
+@Roles('ADMIN', 'USER')
 export class DonationReportsController {
   constructor(
     private readonly donationReportsService: DonationReportsService,

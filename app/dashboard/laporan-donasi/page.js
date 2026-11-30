@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-
 import {
   ArrowDownToLine,
   CalendarDays,
@@ -14,23 +13,12 @@ import {
   TrendingUp,
   Wallet,
 } from 'lucide-react';
-
 import { apiRequest } from '../../lib/api';
 import * as XLSX from 'xlsx';
 
 const MONTH_NAMES = [
-  'Januari',
-  'Februari',
-  'Maret',
-  'April',
-  'Mei',
-  'Juni',
-  'Juli',
-  'Agustus',
-  'September',
-  'Oktober',
-  'November',
-  'Desember',
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
 ];
 
 function rupiah(value) {
@@ -43,7 +31,6 @@ function rupiah(value) {
 
 function formatTanggal(value) {
   if (!value) return '-';
-
   return new Date(value).toLocaleDateString('id-ID', {
     day: '2-digit',
     month: 'short',
@@ -66,7 +53,6 @@ function statusLabel(status) {
     PENDING: 'Menunggu',
     REJECTED: 'Ditolak',
   };
-
   return labels[status] || status || '-';
 }
 
@@ -107,26 +93,12 @@ function exportExcel(rows, report) {
 
   const summarySheet = XLSX.utils.aoa_to_sheet(summaryRows);
   summarySheet['!cols'] = [
-    { wch: 30 },
-    { wch: 24 },
-    { wch: 20 },
+    { wch: 30 }, { wch: 24 }, { wch: 20 },
   ];
-
-  XLSX.utils.book_append_sheet(
-    workbook,
-    summarySheet,
-    'Ringkasan Laporan'
-  );
+  XLSX.utils.book_append_sheet(workbook, summarySheet, 'Ringkasan Laporan');
 
   const transactionRows = [
-    [
-      'ID Donasi',
-      'Nama Donatur',
-      'Nominal (Rp)',
-      'Metode Pembayaran',
-      'Tanggal',
-      'Status',
-    ],
+    ['ID Donasi', 'Nama Donatur', 'Nominal (Rp)', 'Metode Pembayaran', 'Tanggal', 'Status'],
     ...rows.map((item) => [
       item.id,
       item.donorName || 'Donatur',
@@ -139,19 +111,10 @@ function exportExcel(rows, report) {
 
   const transactionSheet = XLSX.utils.aoa_to_sheet(transactionRows);
   transactionSheet['!cols'] = [
-    { wch: 12 },
-    { wch: 28 },
-    { wch: 18 },
-    { wch: 24 },
-    { wch: 18 },
-    { wch: 16 },
+    { wch: 12 }, { wch: 28 }, { wch: 18 },
+    { wch: 24 }, { wch: 18 }, { wch: 16 },
   ];
-
-  XLSX.utils.book_append_sheet(
-    workbook,
-    transactionSheet,
-    'Rincian Transaksi'
-  );
+  XLSX.utils.book_append_sheet(workbook, transactionSheet, 'Rincian Transaksi');
 
   XLSX.writeFile(workbook, 'laporan-donasi-panticare.xlsx');
 }
@@ -169,6 +132,7 @@ export default function LaporanDonasiPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [role, setRole] = useState(null);
 
   async function loadReports() {
     try {
@@ -192,13 +156,9 @@ export default function LaporanDonasiPage() {
       setMonthly(Array.isArray(monthlyData) ? monthlyData : []);
       setStatusReport(Array.isArray(statusData) ? statusData : []);
       setPaymentReport(Array.isArray(paymentData) ? paymentData : []);
-      setDonasi(
-        Array.isArray(transactionData) ? transactionData : []
-      );
+      setDonasi(Array.isArray(transactionData) ? transactionData : []);
     } catch (err) {
-      setError(
-        err.message || 'Gagal mengambil laporan dari server.'
-      );
+      setError(err.message || 'Gagal mengambil laporan dari server.');
     } finally {
       setLoading(false);
     }
@@ -206,12 +166,7 @@ export default function LaporanDonasiPage() {
 
   useEffect(() => {
     const currentRole = localStorage.getItem('panticare_role');
-
-    if (currentRole !== 'ADMIN') {
-      window.location.replace('/login');
-      return;
-    }
-
+    setRole(currentRole);
     loadReports();
   }, []);
 
@@ -221,12 +176,8 @@ export default function LaporanDonasiPage() {
         donasi
           .map((item) => {
             if (!item.createdAt) return null;
-
             const date = new Date(item.createdAt);
-
-            return Number.isNaN(date.getTime())
-              ? null
-              : monthKey(date);
+            return Number.isNaN(date.getTime()) ? null : monthKey(date);
           })
           .filter(Boolean)
       ),
@@ -235,12 +186,8 @@ export default function LaporanDonasiPage() {
 
   const filtered = useMemo(() => {
     return donasi.filter((item) => {
-      const date = item.createdAt
-        ? new Date(item.createdAt)
-        : null;
-
-      const validDate =
-        date && !Number.isNaN(date.getTime());
+      const date = item.createdAt ? new Date(item.createdAt) : null;
+      const validDate = date && !Number.isNaN(date.getTime());
 
       const matchesMonth =
         selectedMonth === 'semua' ||
@@ -254,11 +201,7 @@ export default function LaporanDonasiPage() {
 
       const matchesKeyword =
         !q ||
-        [
-          item.donorName,
-          item.paymentMethod,
-          item.id,
-        ].some((value) =>
+        [item.donorName, item.paymentMethod, item.id].some((value) =>
           String(value ?? '').toLowerCase().includes(q)
         );
 
@@ -282,9 +225,7 @@ export default function LaporanDonasiPage() {
 
   const largest = filteredVerified.reduce(
     (best, item) =>
-      Number(item.amount) > Number(best?.amount || 0)
-        ? item
-        : best,
+      Number(item.amount) > Number(best?.amount || 0) ? item : best,
     null
   );
 
@@ -296,23 +237,17 @@ export default function LaporanDonasiPage() {
   const statuses = [
     {
       label: 'Diterima',
-      count:
-        statusReport.find((item) => item.status === 'VERIFIED')
-          ?.total || 0,
+      count: statusReport.find((item) => item.status === 'VERIFIED')?.total || 0,
       color: 'bg-emerald-500',
     },
     {
       label: 'Menunggu',
-      count:
-        statusReport.find((item) => item.status === 'PENDING')
-          ?.total || 0,
+      count: statusReport.find((item) => item.status === 'PENDING')?.total || 0,
       color: 'bg-amber-500',
     },
     {
       label: 'Ditolak',
-      count:
-        statusReport.find((item) => item.status === 'REJECTED')
-          ?.total || 0,
+      count: statusReport.find((item) => item.status === 'REJECTED')?.total || 0,
       color: 'bg-rose-500',
     },
   ];
@@ -349,44 +284,46 @@ export default function LaporanDonasiPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2 print:hidden">
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-          >
-            <Printer size={17} />
-            Cetak / PDF
-          </button>
+        {/* Tombol ekspor hanya untuk ADMIN */}
+        {role === 'ADMIN' && (
+          <div className="flex flex-wrap gap-2 print:hidden">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+            >
+              <Printer size={17} />
+              Cetak / PDF
+            </button>
 
-          <button
-            type="button"
-            onClick={() =>
-              exportExcel(filtered, {
-                total,
-                verifiedCount: filteredVerified.length,
-                average,
-                largestAmount: Number(largest?.amount || 0),
-                largestDonor: largest?.donorName || '-',
-                monthly,
-                statuses,
-                payments: paymentReport,
-              })
-            }
-            disabled={filtered.length === 0}
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <ArrowDownToLine size={17} />
-            Ekspor Excel
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() =>
+                exportExcel(filtered, {
+                  total,
+                  verifiedCount: filteredVerified.length,
+                  average,
+                  largestAmount: Number(largest?.amount || 0),
+                  largestDonor: largest?.donorName || '-',
+                  monthly,
+                  statuses,
+                  payments: paymentReport,
+                })
+              }
+              disabled={filtered.length === 0}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <ArrowDownToLine size={17} />
+              Ekspor Excel
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Pesan error */}
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           {error}
-
           <button
             type="button"
             onClick={loadReports}
@@ -408,11 +345,9 @@ export default function LaporanDonasiPage() {
               <Wallet size={19} />
             </span>
           </div>
-
           <p className="mt-4 text-2xl font-bold tracking-tight text-slate-900">
             {rupiah(total)}
           </p>
-
           <p className="mt-1 text-xs text-slate-500">
             Berdasarkan filter laporan
           </p>
@@ -427,11 +362,9 @@ export default function LaporanDonasiPage() {
               <HeartHandshake size={19} />
             </span>
           </div>
-
           <p className="mt-4 text-2xl font-bold tracking-tight text-slate-900">
             {filteredVerified.length}
           </p>
-
           <p className="mt-1 text-xs text-slate-500">
             Dari {filtered.length} transaksi pada filter ini
           </p>
@@ -446,11 +379,9 @@ export default function LaporanDonasiPage() {
               <ChartColumnIncreasing size={19} />
             </span>
           </div>
-
           <p className="mt-4 text-2xl font-bold tracking-tight text-slate-900">
             {rupiah(average)}
           </p>
-
           <p className="mt-1 text-xs text-slate-500">
             Per transaksi terverifikasi
           </p>
@@ -465,11 +396,9 @@ export default function LaporanDonasiPage() {
               <TrendingUp size={19} />
             </span>
           </div>
-
           <p className="mt-4 text-2xl font-bold tracking-tight text-slate-900">
             {rupiah(largest?.amount || 0)}
           </p>
-
           <p className="mt-1 truncate text-xs text-slate-500">
             {largest?.donorName || 'Belum ada transaksi'}
           </p>
@@ -488,7 +417,6 @@ export default function LaporanDonasiPage() {
                 Total donasi terverifikasi dalam enam bulan terakhir
               </p>
             </div>
-
             <span className="rounded-xl bg-emerald-50 p-2 text-emerald-700">
               <ChartColumnIncreasing size={19} />
             </span>
@@ -504,7 +432,6 @@ export default function LaporanDonasiPage() {
                   <span className="max-w-full truncate text-center text-[10px] font-semibold text-slate-600 sm:text-xs">
                     {rupiah(item.total)}
                   </span>
-
                   <div className="flex h-36 w-full items-end">
                     <div
                       title={`${MONTH_NAMES[item.month - 1]} ${item.year}: ${rupiah(item.total)}`}
@@ -512,12 +439,11 @@ export default function LaporanDonasiPage() {
                       style={{
                         height: `${Math.max(
                           5,
-                          Number(item.total || 0) / maxMonthly * 100
+                          (Number(item.total || 0) / maxMonthly) * 100
                         )}%`,
                       }}
                     />
                   </div>
-
                   <span className="text-center text-[10px] text-slate-500 sm:text-xs">
                     {MONTH_NAMES[item.month - 1]} {item.year}
                   </span>
@@ -533,9 +459,7 @@ export default function LaporanDonasiPage() {
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-5">
-            <h2 className="font-bold text-slate-900">
-              Status donasi
-            </h2>
+            <h2 className="font-bold text-slate-900">Status donasi</h2>
             <p className="mt-1 text-xs text-slate-500">
               Ringkasan seluruh transaksi
             </p>
@@ -546,16 +470,13 @@ export default function LaporanDonasiPage() {
               <div key={item.label}>
                 <div className="mb-1.5 flex justify-between text-sm">
                   <span className="text-slate-600">{item.label}</span>
-                  <strong className="text-slate-900">
-                    {item.count}
-                  </strong>
+                  <strong className="text-slate-900">{item.count}</strong>
                 </div>
-
                 <div className="h-2 overflow-hidden rounded-full bg-slate-100">
                   <div
                     className={`${item.color} h-full rounded-full`}
                     style={{
-                      width: `${item.count / statusTotal * 100}%`,
+                      width: `${(item.count / statusTotal) * 100}%`,
                     }}
                   />
                 </div>
@@ -564,9 +485,7 @@ export default function LaporanDonasiPage() {
           </div>
 
           <div className="mt-6 rounded-xl bg-slate-50 p-3">
-            <p className="text-xs text-slate-500">
-              Total transaksi tercatat
-            </p>
+            <p className="text-xs text-slate-500">Total transaksi tercatat</p>
             <p className="mt-1 text-xl font-bold text-slate-900">
               {summary?.totalTransactions || 0} transaksi
             </p>
@@ -578,13 +497,8 @@ export default function LaporanDonasiPage() {
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-1">
           <div className="mb-4 flex items-center gap-2">
-            <CircleDollarSign
-              size={18}
-              className="text-emerald-600"
-            />
-            <h2 className="font-bold text-slate-900">
-              Metode pembayaran
-            </h2>
+            <CircleDollarSign size={18} className="text-emerald-600" />
+            <h2 className="font-bold text-slate-900">Metode pembayaran</h2>
           </div>
 
           {paymentReport.length ? (
@@ -592,9 +506,7 @@ export default function LaporanDonasiPage() {
               {paymentReport.map((item) => {
                 const maxValue = Math.max(
                   1,
-                  ...paymentReport.map((method) =>
-                    Number(method.total || 0)
-                  )
+                  ...paymentReport.map((method) => Number(method.total || 0))
                 );
 
                 return (
@@ -607,16 +519,14 @@ export default function LaporanDonasiPage() {
                         {rupiah(item.total)}
                       </strong>
                     </div>
-
                     <div className="h-2 rounded-full bg-slate-100">
                       <div
                         className="h-2 rounded-full bg-sky-500"
                         style={{
-                          width: `${Number(item.total || 0) / maxValue * 100}%`,
+                          width: `${(Number(item.total || 0) / maxValue) * 100}%`,
                         }}
                       />
                     </div>
-
                     <p className="mt-1 text-xs text-slate-400">
                       {item.transactions} transaksi
                     </p>
@@ -633,13 +543,8 @@ export default function LaporanDonasiPage() {
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
           <div className="mb-4 flex items-center gap-2">
-            <CalendarDays
-              size={18}
-              className="text-emerald-600"
-            />
-            <h2 className="font-bold text-slate-900">
-              Filter laporan
-            </h2>
+            <CalendarDays size={18} className="text-emerald-600" />
+            <h2 className="font-bold text-slate-900">Filter laporan</h2>
           </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3 print:hidden">
@@ -647,13 +552,11 @@ export default function LaporanDonasiPage() {
               <span className="mb-1.5 block text-xs font-semibold text-slate-600">
                 Cari donatur / metode
               </span>
-
               <div className="relative">
                 <Search
                   size={16}
                   className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
                 />
-
                 <input
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
@@ -667,14 +570,12 @@ export default function LaporanDonasiPage() {
               <span className="mb-1.5 block text-xs font-semibold text-slate-600">
                 Periode
               </span>
-
               <select
                 value={selectedMonth}
                 onChange={(e) => setSelectedMonth(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
               >
                 <option value="semua">Semua periode</option>
-
                 {monthOptions.map((key) => (
                   <option key={key} value={key}>
                     {monthLabel(key)}
@@ -687,7 +588,6 @@ export default function LaporanDonasiPage() {
               <span className="mb-1.5 block text-xs font-semibold text-slate-600">
                 Status
               </span>
-
               <select
                 value={selectedStatus}
                 onChange={(e) => setSelectedStatus(e.target.value)}
@@ -705,7 +605,6 @@ export default function LaporanDonasiPage() {
             <span>
               Menampilkan {filtered.length} dari {donasi.length} transaksi
             </span>
-
             <button
               type="button"
               onClick={() => {
@@ -732,12 +631,9 @@ export default function LaporanDonasiPage() {
               Daftar transaksi sesuai filter yang dipilih
             </p>
           </div>
-
           <span className="text-xs font-medium text-slate-500">
             Total terverifikasi:{' '}
-            <strong className="text-emerald-700">
-              {rupiah(total)}
-            </strong>
+            <strong className="text-emerald-700">{rupiah(total)}</strong>
           </span>
         </div>
 
@@ -748,12 +644,8 @@ export default function LaporanDonasiPage() {
                 <th className="px-5 py-3 font-semibold">Donatur</th>
                 <th className="px-5 py-3 font-semibold">Tanggal</th>
                 <th className="px-5 py-3 font-semibold">Metode</th>
-                <th className="px-5 py-3 text-right font-semibold">
-                  Nominal
-                </th>
-                <th className="px-5 py-3 text-center font-semibold">
-                  Status
-                </th>
+                <th className="px-5 py-3 text-right font-semibold">Nominal</th>
+                <th className="px-5 py-3 text-center font-semibold">Status</th>
               </tr>
             </thead>
 
@@ -761,7 +653,6 @@ export default function LaporanDonasiPage() {
               {filtered.length ? (
                 filtered.map((item) => {
                   const status = statusLabel(item.status);
-
                   const statusClass =
                     item.status === 'VERIFIED'
                       ? 'bg-emerald-50 text-emerald-700'
@@ -770,10 +661,7 @@ export default function LaporanDonasiPage() {
                         : 'bg-rose-50 text-rose-700';
 
                   return (
-                    <tr
-                      key={item.id}
-                      className="hover:bg-slate-50/70"
-                    >
+                    <tr key={item.id} className="hover:bg-slate-50/70">
                       <td className="px-5 py-4">
                         <p className="font-semibold text-slate-800">
                           {item.donorName || 'Donatur'}
@@ -782,19 +670,15 @@ export default function LaporanDonasiPage() {
                           ID #{item.id}
                         </p>
                       </td>
-
                       <td className="px-5 py-4 text-slate-600">
                         {formatTanggal(item.createdAt)}
                       </td>
-
                       <td className="px-5 py-4 text-slate-600">
                         {item.paymentMethod || '-'}
                       </td>
-
                       <td className="px-5 py-4 text-right font-bold text-slate-900">
                         {rupiah(item.amount)}
                       </td>
-
                       <td className="px-5 py-4 text-center">
                         <span
                           className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusClass}`}
@@ -811,11 +695,9 @@ export default function LaporanDonasiPage() {
                     <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-400">
                       <Search size={18} />
                     </div>
-
                     <p className="font-semibold text-slate-700">
                       Transaksi tidak ditemukan
                     </p>
-
                     <p className="mt-1 text-xs text-slate-500">
                       Coba ubah kata kunci atau filter laporan.
                     </p>
@@ -827,17 +709,12 @@ export default function LaporanDonasiPage() {
             {filtered.length > 0 && (
               <tfoot className="border-t-2 border-slate-100 bg-slate-50">
                 <tr>
-                  <td
-                    colSpan={3}
-                    className="px-5 py-4 font-bold text-slate-700"
-                  >
+                  <td colSpan={3} className="px-5 py-4 font-bold text-slate-700">
                     Total donasi terverifikasi
                   </td>
-
                   <td className="px-5 py-4 text-right font-bold text-emerald-700">
                     {rupiah(total)}
                   </td>
-
                   <td />
                 </tr>
               </tfoot>
