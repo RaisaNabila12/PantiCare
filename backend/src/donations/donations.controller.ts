@@ -4,6 +4,7 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Body,
   Param,
   Req,
@@ -361,5 +362,12 @@ export class DonationsController {
       id,
       body.status,
     );
+  }
+
+  // DELETE menghapus donasi (ADMIN saja)
+  @Delete(':id')
+  @Roles('ADMIN')
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.donationsService.remove(id);
   }
 }

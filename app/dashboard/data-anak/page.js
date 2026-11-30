@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo, useState, useEffect } from 'react';
-import { readLocal, writeLocal } from '../../lib/panti-data';
+import { useMemo, useState, useEffect, useCallback } from 'react';
+import { apiRequest } from '../../lib/api';
 import {
   Baby,
   Search,
@@ -15,60 +15,38 @@ import {
   X,
 } from 'lucide-react';
 
-const anakAwal = [
-  {
-    id: 1,
-    nama: 'Ahmad Rizky',
-    umur: '10 Tahun',
-    pendidikan: 'SD Kelas 4',
-    status: 'Aktif',
-    tglMasuk: '12 Jan 2023',
-  },
-  {
-    id: 2,
-    nama: 'Siti Nurhaliza',
-    umur: '14 Tahun',
-    pendidikan: 'SMP Kelas 8',
-    status: 'Aktif',
-    tglMasuk: '05 Mar 2022',
-  },
-  {
-    id: 3,
-    nama: 'Budi Santoso',
-    umur: '8 Tahun',
-    pendidikan: 'SD Kelas 2',
-    status: 'Aktif',
-    tglMasuk: '20 Aug 2023',
-  },
-  {
-    id: 4,
-    nama: 'Dewi Anggraini',
-    umur: '16 Tahun',
-    pendidikan: 'SMA Kelas 11',
-    status: 'Aktif',
-    tglMasuk: '10 Nov 2021',
-  },
-];
+function formatDate(date) {
+  if (!date) return '-';
+
+  return new Date(date).toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function mapChild(child) {
+  return {
+    id: child.id,
+    nama: child.name,
+    umur: `${child.age} Tahun`,
+    pendidikan: `${child.educationLevel} Kelas ${child.grade}`,
+    kelas: String(child.grade),
+    status: child.status === 'ACTIVE' ? 'Aktif' : 'Tidak Aktif',
+    tglMasuk: formatDate(child.admissionDate),
+  };
+}
 
 export default function DataAnakPage() {
   const [isPengguna, setIsPengguna] = useState(false);
-  const [anakList, setAnakList] = useState(anakAwal);
-
-  useEffect(() => {
-    setIsPengguna(localStorage.getItem('panticare_role') === 'pengguna');
-    setAnakList(readLocal('panticare_anak', anakAwal));
-  }, []);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      writeLocal('panticare_anak', anakList);
-    }
-  }, [anakList]);
-
+  const [anakList, setAnakList] = useState([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('Semua Status');
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
   const [form, setForm] = useState({
     nama: '',
@@ -77,6 +55,26 @@ export default function DataAnakPage() {
     kelas: '',
     status: 'Aktif',
   });
+
+  const loadAnak = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError('');
+
+      const data = await apiRequest('/children');
+      setAnakList(data.map(mapChild));
+    } catch (err) {
+      setError(err.message || 'Gagal mengambil data anak dari server.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const role = localStorage.getItem('panticare_role');
+    setIsPengguna(role !== 'ADMIN');
+    loadAnak();
+  }, [loadAnak]);
 
   const filteredAnak = useMemo(() => {
     return anakList.filter((anak) => {
@@ -96,9 +94,7 @@ export default function DataAnakPage() {
   const anakAktif = anakList.filter(
     (anak) => anak.status === 'Aktif'
   ).length;
-  const anakTidakAktif = anakList.filter(
-    (anak) => anak.status !== 'Aktif'
-  ).length;
+  const anakTidakAktif = totalAnak - anakAktif;
 
   const stats = [
     {
@@ -127,10 +123,7 @@ export default function DataAnakPage() {
     },
   ];
 
-  const openAddModal = () => {
-    if (isPengguna) return;
-
-    setEditingId(null);
+  const resetForm = () => {
     setForm({
       nama: '',
       umur: '',
@@ -138,6 +131,13 @@ export default function DataAnakPage() {
       kelas: '',
       status: 'Aktif',
     });
+    setEditingId(null);
+  };
+
+  const openAddModal = () => {
+    if (isPengguna) return;
+
+    resetForm();
     setShowModal(true);
   };
 
@@ -145,89 +145,99 @@ export default function DataAnakPage() {
     if (isPengguna) return;
 
     setEditingId(anak.id);
+
     setForm({
       nama: anak.nama,
       umur: anak.umur.replace(' Tahun', ''),
       pendidikan: anak.pendidikan.split(' Kelas ')[0],
-      kelas: anak.kelas || anak.pendidikan.split(' Kelas ')[1] || '',
+      kelas: anak.kelas,
       status: anak.status,
     });
+
     setShowModal(true);
   };
 
   const closeModal = () => {
     setShowModal(false);
-    setEditingId(null);
-    setForm({
-      nama: '',
-      umur: '',
-      pendidikan: '',
-      kelas: '',
-      status: 'Aktif',
-    });
+    resetForm();
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (editingId) {
-      setAnakList((currentList) =>
-        currentList.map((anak) =>
-          anak.id === editingId
-            ? {
-                ...anak,
-                nama: form.nama,
-                umur: `${form.umur} Tahun`,
-                pendidikan: `${form.pendidikan} Kelas ${form.kelas}`,
-                kelas: form.kelas,
-                status: form.status,
-              }
-            : anak
-        )
-      );
-    } else {
-      const newAnak = {
-        id: Date.now(),
-        nama: form.nama,
-        umur: `${form.umur} Tahun`,
-        pendidikan: `${form.pendidikan} Kelas ${form.kelas}`,
-        kelas: form.kelas,
-        status: form.status,
-        tglMasuk: new Date().toLocaleDateString('id-ID', {
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric',
-        }),
+    if (isPengguna || saving) return;
+
+    try {
+      setSaving(true);
+      setError('');
+
+      const payload = {
+        name: form.nama.trim(),
+        age: Number(form.umur),
+        educationLevel: form.pendidikan,
+        grade: form.kelas,
+        admissionDate: editingId
+          ? undefined
+          : new Date().toISOString(),
+        status: form.status === 'Aktif' ? 'ACTIVE' : 'INACTIVE',
       };
 
-      setAnakList((currentList) => [...currentList, newAnak]);
-    }
+      if (editingId) {
+        delete payload.admissionDate;
 
-    closeModal();
+        await apiRequest(`/children/${editingId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await apiRequest('/children', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      }
+
+      closeModal();
+      await loadAnak();
+    } catch (err) {
+      setError(err.message || 'Gagal menyimpan data anak.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     if (isPengguna) return;
 
     const anak = anakList.find((item) => item.id === id);
+
     const confirmed = window.confirm(
       `Apakah kamu yakin ingin menghapus data ${anak?.nama}?`
     );
 
     if (!confirmed) return;
 
-    setAnakList((currentList) =>
-      currentList.filter((item) => item.id !== id)
-    );
+    try {
+      setError('');
+
+      await apiRequest(`/children/${id}`, {
+        method: 'DELETE',
+      });
+
+      await loadAnak();
+    } catch (err) {
+      setError(err.message || 'Gagal menghapus data anak.');
+    }
   };
 
   return (
     <div className="space-y-6">
+      {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
             <Baby size={21} />
           </div>
+
           <div>
             <h1 className="text-2xl font-bold text-slate-900">
               Data Anak Asuh
@@ -238,17 +248,26 @@ export default function DataAnakPage() {
           </div>
         </div>
 
-        <button
-          type="button"
-          style={{ display: isPengguna ? 'none' : undefined }}
-          onClick={openAddModal}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700"
-        >
-          <Plus size={17} />
-          Tambah Anak Asuh
-        </button>
+        {!isPengguna && (
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700"
+          >
+            <Plus size={17} />
+            Tambah Anak Asuh
+          </button>
+        )}
       </div>
 
+      {/* Error */}
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      {/* Statistics */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((stat) => {
           const Icon = stat.icon;
@@ -262,6 +281,7 @@ export default function DataAnakPage() {
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
                   <Icon size={21} />
                 </div>
+
                 <span className="text-xs font-medium text-slate-400">
                   PantiCare
                 </span>
@@ -283,6 +303,7 @@ export default function DataAnakPage() {
         })}
       </div>
 
+      {/* Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-200 p-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -313,7 +334,7 @@ export default function DataAnakPage() {
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-emerald-500"
               >
                 <option>Semua Status</option>
                 <option>Aktif</option>
@@ -327,7 +348,14 @@ export default function DataAnakPage() {
           <table className="w-full min-w-[950px] text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50">
               <tr>
-                {['Anak', 'Usia', 'Pendidikan', 'Tanggal Masuk', 'Status', 'Aksi'].map((heading) => (
+                {[
+                  'Anak',
+                  'Usia',
+                  'Pendidikan',
+                  'Tanggal Masuk',
+                  'Status',
+                  'Aksi',
+                ].map((heading) => (
                   <th
                     key={heading}
                     className="px-5 py-4 text-xs font-semibold text-slate-500"
@@ -339,7 +367,16 @@ export default function DataAnakPage() {
             </thead>
 
             <tbody className="divide-y divide-slate-100">
-              {filteredAnak.length > 0 ? (
+              {loading ? (
+                <tr>
+                  <td
+                    colSpan="6"
+                    className="px-5 py-12 text-center text-slate-500"
+                  >
+                    Memuat data anak...
+                  </td>
+                </tr>
+              ) : filteredAnak.length > 0 ? (
                 filteredAnak.map((anak) => (
                   <tr
                     key={anak.id}
@@ -350,6 +387,7 @@ export default function DataAnakPage() {
                         <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-50 text-sm font-bold text-emerald-600">
                           {anak.nama.charAt(0)}
                         </div>
+
                         <div>
                           <p className="font-semibold text-slate-800">
                             {anak.nama}
@@ -392,29 +430,27 @@ export default function DataAnakPage() {
                     </td>
 
                     <td className="px-5 py-4">
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          disabled={isPengguna}
-                          style={{ display: isPengguna ? 'none' : undefined }}
-                          onClick={() => openEditModal(anak)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-600 transition hover:bg-blue-100"
-                        >
-                          <Pencil size={14} />
-                          Edit
-                        </button>
+                      {!isPengguna && (
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(anak)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-600 transition hover:bg-blue-100"
+                          >
+                            <Pencil size={14} />
+                            Edit
+                          </button>
 
-                        <button
-                          type="button"
-                          disabled={isPengguna}
-                          style={{ display: isPengguna ? 'none' : undefined }}
-                          onClick={() => handleDelete(anak.id)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-100"
-                        >
-                          <Trash2 size={14} />
-                          Hapus
-                        </button>
-                      </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(anak.id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-100"
+                          >
+                            <Trash2 size={14} />
+                            Hapus
+                          </button>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -429,7 +465,7 @@ export default function DataAnakPage() {
                         Data tidak ditemukan
                       </p>
                       <p className="mt-1 text-xs text-slate-400">
-                        Coba gunakan kata kunci pencarian yang berbeda.
+                        Belum ada data anak atau data tidak cocok dengan pencarian.
                       </p>
                     </div>
                   </td>
@@ -454,6 +490,7 @@ export default function DataAnakPage() {
         </div>
       </div>
 
+      {/* Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-xl">
@@ -536,7 +573,9 @@ export default function DataAnakPage() {
                 >
                   <option value="">Pilih jenjang pendidikan</option>
                   {['SD', 'SMP', 'SMA', 'SMK'].map((v) => (
-                    <option key={v} value={v}>{v}</option>
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -561,7 +600,9 @@ export default function DataAnakPage() {
                       ? [7, 8, 9]
                       : [10, 11, 12]
                   ).map((v) => (
-                    <option key={v} value={v}>Kelas {v}</option>
+                    <option key={v} value={v}>
+                      Kelas {v}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -575,7 +616,7 @@ export default function DataAnakPage() {
                   onChange={(e) =>
                     setForm({ ...form, status: e.target.value })
                   }
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-emerald-500"
                 >
                   <option>Aktif</option>
                   <option>Tidak Aktif</option>
@@ -586,15 +627,22 @@ export default function DataAnakPage() {
                 <button
                   type="button"
                   onClick={closeModal}
+                  disabled={saving}
                   className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50"
                 >
                   Batal
                 </button>
+
                 <button
                   type="submit"
-                  className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                  disabled={saving}
+                  className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
                 >
-                  {editingId ? 'Simpan Perubahan' : 'Tambah Data'}
+                  {saving
+                    ? 'Menyimpan...'
+                    : editingId
+                      ? 'Simpan Perubahan'
+                      : 'Tambah Data'}
                 </button>
               </div>
             </form>

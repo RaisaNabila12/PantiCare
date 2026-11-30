@@ -29,13 +29,16 @@ export class ActivitiesService {
 
   async create(data: {
     name: string;
-    date: Date;
+    date: Date | string;
     location: string;
     imageUrl?: string;
     description?: string;
   }) {
     return this.prisma.activity.create({
-      data,
+      data: {
+        ...data,
+        date: new Date(data.date),
+      },
     });
   }
 
@@ -45,9 +48,15 @@ export class ActivitiesService {
   ) {
     await this.findOne(id);
 
+    const updateData = { ...data };
+
+    if (typeof updateData.date === 'string') {
+      updateData.date = new Date(updateData.date);
+    }
+
     return this.prisma.activity.update({
       where: { id },
-      data,
+      data: updateData,
     });
   }
 

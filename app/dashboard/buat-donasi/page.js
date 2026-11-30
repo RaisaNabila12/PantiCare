@@ -2,79 +2,119 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import {
-  getDonasi,
-  saveDonasi,
-  rupiah,
-} from '../../lib/donasi';
+import { apiRequest } from '../../lib/api';
+
+function rupiah(angka) {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(Number(angka) || 0);
+}
+
+function statusLabel(status) {
+  const labels = {
+    PENDING: 'Menunggu',
+    VERIFIED: 'Diterima',
+    REJECTED: 'Ditolak',
+  };
+
+  return labels[status] || status;
+}
 
 export default function DonaturPage() {
   const router = useRouter();
+
   const [nama, setNama] = useState('');
   const [jumlah, setJumlah] = useState('');
   const [metode, setMetode] = useState('Transfer BCA');
   const [riwayat, setRiwayat] = useState([]);
   const [pesan, setPesan] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  async function muatRiwayat() {
+    const data = await apiRequest('/donations');
+
+    setRiwayat(Array.isArray(data) ? data : data.data || []);
+  }
 
   useEffect(() => {
-    if (localStorage.getItem('panticare_role') !== 'pengguna') {
+    if (localStorage.getItem('panticare_role') !== 'USER') {
       router.replace('/login');
       return;
     }
 
-    setNama(
-      JSON.parse(localStorage.getItem('panticare_user') || '{}').name ||
-        'Donatur'
+    const user = JSON.parse(
+      localStorage.getItem('panticare_user') || '{}'
     );
 
-    setRiwayat(getDonasi());
+    setNama(user.name || 'Donatur');
 
-    const refresh = () => setRiwayat(getDonasi());
-
-    window.addEventListener('storage', refresh);
-    window.addEventListener('panticare-donasi-update', refresh);
-
-    return () => {
-      window.removeEventListener('storage', refresh);
-      window.removeEventListener('panticare-donasi-update', refresh);
-    };
+    muatRiwayat().catch((error) => {
+      setPesan(error.message || 'Gagal memuat riwayat donasi.');
+    });
   }, [router]);
 
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault();
+    setPesan('');
 
-    const n = Number(jumlah);
+    const nominal = Number(jumlah);
 
-    if (!Number.isSafeInteger(n) || n < 1000) {
+    if (!Number.isSafeInteger(nominal) || nominal < 1000) {
       setPesan('Minimal donasi Rp 1.000.');
       return;
     }
 
-    const item = {
-      id: Date.now(),
-      donatur: nama.trim() || 'Hamba Allah',
-      jumlah: n,
-      metode,
-      tanggal: new Date().toLocaleDateString('id-ID', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      }),
-      status: 'Menunggu',
-      email:
-        JSON.parse(localStorage.getItem('panticare_user') || '{}').email ||
-        '',
-      target: 'Perlengkapan Sekolah',
-    };
+    try {
+      setLoading(true);
 
-    const next = [item, ...getDonasi()];
+      await apiRequest('/donations', {
+        method: 'POST',
+        body: JSON.stringify({
+          amount: nominal,
+          paymentMethod: metode,
+        }),
+      });
 
-    saveDonasi(next);
-    setRiwayat(next);
-    setJumlah('');
-    setPesan(
-      'Donasi berhasil dicatat dalam mode demo. Belum ada pembayaran sungguhan.'
-    );
+      await muatRiwayat();
+
+      setJumlah('');
+      setPesan('Donasi berhasil dicatat. Status donasi: Menunggu verifikasi.');
+    } catch (error) {
+      setPesan(error.message || 'Gagal mencatat donasi.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function cetakBukti(item) {
+    const w = window.open('', '_blank');
+
+    if (!w) {
+      setPesan('Izinkan pop-up browser untuk mencetak bukti donasi.');
+      return;
+    }
+
+    w.document.write(`
+      <html>
+        <head>
+          <title>Bukti Donasi PantiCare</title>
+        </head>
+        <body style="font-family:Arial;padding:32px">
+          <h1>PantiCare - Bukti Pencatatan Donasi</h1>
+          <p>ID Donasi: ${item.id}</p>
+          <p>Donatur: ${nama}</p>
+          <p>Nominal: ${rupiah(item.amount)}</p>
+          <p>Metode: ${item.paymentMethod || '-'}</p>
+          <p>Status: ${statusLabel(item.status)}</p>
+          <p>Catatan: Bukti pencatatan donasi, bukan bukti transfer dana.</p>
+        </body>
+      </html>
+    `);
+
+    w.document.close();
+    w.print();
   }
 
   return (
@@ -97,10 +137,9 @@ export default function DonaturPage() {
             Nama Donatur
           </label>
           <input
-            required
             value={nama}
-            onChange={(e) => setNama(e.target.value)}
-            className="w-full rounded-xl border p-3"
+            readOnly
+            className="w-full rounded-xl border bg-slate-50 p-3"
           />
         </div>
 
@@ -129,13 +168,19 @@ export default function DonaturPage() {
             className="w-full rounded-xl border p-3"
           >
             {['Transfer BCA', 'Transfer Mandiri', 'QRIS'].map((x) => (
-              <option key={x}>{x}</option>
+              <option key={x} value={x}>
+                {x}
+              </option>
             ))}
           </select>
         </div>
 
-        <button className="rounded-xl bg-emerald-600 px-6 py-3 font-semibold text-white hover:bg-emerald-700">
-          Catat Donasi
+        <button
+          type="submit"
+          disabled={loading}
+          className="rounded-xl bg-emerald-600 px-6 py-3 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+        >
+          {loading ? 'Menyimpan...' : 'Catat Donasi'}
         </button>
 
         {pesan && (
@@ -147,48 +192,35 @@ export default function DonaturPage() {
 
       <section className="rounded-2xl border bg-white p-6">
         <h2 className="mb-3 font-bold">
-          Riwayat Donasi Anda (Demo)
+          Riwayat Donasi Anda
         </h2>
 
-        {riwayat
-          .filter((x) => x.donatur === nama)
-          .map((x) => (
-            <p
-              key={x.id}
+        {riwayat.length === 0 ? (
+          <p className="text-sm text-slate-500">
+            Belum ada riwayat donasi.
+          </p>
+        ) : (
+          riwayat.map((item) => (
+            <div
+              key={item.id}
               className="border-b py-3 text-sm"
             >
-              {x.tanggal} — {rupiah(x.jumlah)} — {x.metode} —{' '}
-              <strong>{x.status}</strong>
+              <p>
+                {new Date(item.createdAt).toLocaleDateString('id-ID')} —{' '}
+                {rupiah(item.amount)} — {item.paymentMethod || '-'} —{' '}
+                <strong>{statusLabel(item.status)}</strong>
+              </p>
 
               <button
                 type="button"
-                onClick={() => {
-                  const w = window.open('', '_blank');
-                  if (!w) return;
-
-                  w.document.write(
-                    '<html><head><title>Bukti Donasi</title></head><body style="font-family:Arial;padding:32px"><h1>PantiCare - Bukti Pencatatan Donasi</h1><p>ID: ' +
-                      x.id +
-                      '</p><p>Donatur: ' +
-                      x.donatur +
-                      '</p><p>Nominal: ' +
-                      rupiah(x.jumlah) +
-                      '</p><p>Metode: ' +
-                      x.metode +
-                      '</p><p>Status: ' +
-                      x.status +
-                      '</p><p>Catatan: Simulasi, bukan bukti transfer dana.</p></body></html>'
-                  );
-
-                  w.document.close();
-                  w.print();
-                }}
-                className="ml-3 text-emerald-700 underline"
+                onClick={() => cetakBukti(item)}
+                className="mt-2 text-emerald-700 underline"
               >
                 Cetak Bukti / PDF
               </button>
-            </p>
-          ))}
+            </div>
+          ))
+        )}
       </section>
     </div>
   );

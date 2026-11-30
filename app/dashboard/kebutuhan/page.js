@@ -2,11 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, Pencil, Trash2, X, Package, Search } from 'lucide-react';
-import {
-  INITIAL_KEBUTUHAN,
-  readLocal,
-  writeLocal,
-} from '../../lib/panti-data';
+import { apiRequest } from '../../lib/api';
 
 const EMPTY = {
   barang: '',
@@ -16,58 +12,137 @@ const EMPTY = {
   catatan: '',
 };
 
+const PRIORITY_TO_API = {
+  'Sangat Tinggi': 'VERY_HIGH',
+  Tinggi: 'HIGH',
+  Sedang: 'MEDIUM',
+  Rendah: 'LOW',
+};
+
+const PRIORITY_FROM_API = {
+  VERY_HIGH: 'Sangat Tinggi',
+  HIGH: 'Tinggi',
+  MEDIUM: 'Sedang',
+  LOW: 'Rendah',
+};
+
+const STATUS_TO_API = {
+  'Belum Terpenuhi': 'NOT_FULFILLED',
+  'Terpenuhi Sebagian': 'PARTIALLY_FULFILLED',
+  Terpenuhi: 'FULFILLED',
+};
+
+const STATUS_FROM_API = {
+  NOT_FULFILLED: 'Belum Terpenuhi',
+  PARTIALLY_FULFILLED: 'Terpenuhi Sebagian',
+  FULFILLED: 'Terpenuhi',
+};
+
+function mapNeedFromApi(item) {
+  return {
+    id: item.id,
+    barang: item.name || '',
+    jumlah: item.amount || '',
+    prioritas: PRIORITY_FROM_API[item.priority] || 'Sedang',
+    status: STATUS_FROM_API[item.status] || 'Belum Terpenuhi',
+    catatan: item.notes || '',
+  };
+}
+
+function mapNeedToApi(form) {
+  return {
+    name: form.barang.trim(),
+    amount: form.jumlah.trim(),
+    priority: PRIORITY_TO_API[form.prioritas],
+    status: STATUS_TO_API[form.status],
+    notes: form.catatan.trim(),
+  };
+}
+
 export default function KebutuhanPage() {
-  const [items, setItems] = useState(INITIAL_KEBUTUHAN);
-  const [role, setRole] = useState('admin');
+  const [items, setItems] = useState([]);
+  const [role, setRole] = useState(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('Semua');
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+  const [error, setError] = useState('');
+
+  async function loadNeeds() {
+    try {
+      setError('');
+
+      const data = await apiRequest('/needs');
+
+      setItems(
+        Array.isArray(data)
+          ? data.map(mapNeedFromApi)
+          : []
+      );
+    } catch (err) {
+      setError(err.message || 'Gagal mengambil data kebutuhan.');
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    setRole(localStorage.getItem('panticare_role') || 'admin');
-    setItems(readLocal('panticare_kebutuhan', INITIAL_KEBUTUHAN));
-  }, []);
-
-  useEffect(() => {
-    const refresh = () =>
-      setItems(readLocal('panticare_kebutuhan', INITIAL_KEBUTUHAN));
-
-    window.addEventListener('panticare-data-update', refresh);
-
-    return () => {
-      window.removeEventListener('panticare-data-update', refresh);
-    };
+    setRole(localStorage.getItem('panticare_role'));
+    loadNeeds();
   }, []);
 
   const filtered = useMemo(
     () =>
       items.filter(
-        (x) =>
-          x.barang.toLowerCase().includes(search.toLowerCase()) &&
-          (filter === 'Semua' || x.status === filter)
+        (item) =>
+          item.barang.toLowerCase().includes(search.toLowerCase()) &&
+          (filter === 'Semua' || item.status === filter)
       ),
     [items, search, filter]
   );
 
-  function save(e) {
+  async function save(e) {
     e.preventDefault();
 
-    const next = editing
-      ? items.map((x) =>
-          x.id === editing ? { ...form, id: editing } : x
-        )
-      : [{ ...form, id: Date.now() }, ...items];
+    if (role !== 'ADMIN') return;
 
-    setItems(next);
-    writeLocal('panticare_kebutuhan', next);
-    setOpen(false);
-    setEditing(null);
-    setForm(EMPTY);
+    try {
+      setSaving(true);
+      setError('');
+
+      const payload = mapNeedToApi(form);
+
+      if (editing !== null) {
+        await apiRequest(`/needs/${editing}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await apiRequest('/needs', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      }
+
+      setOpen(false);
+      setEditing(null);
+      setForm(EMPTY);
+
+      await loadNeeds();
+    } catch (err) {
+      setError(err.message || 'Gagal menyimpan kebutuhan.');
+    } finally {
+      setSaving(false);
+    }
   }
 
   function edit(item) {
+    if (role !== 'ADMIN') return;
+
     setEditing(item.id);
     setForm({
       barang: item.barang,
@@ -79,13 +154,24 @@ export default function KebutuhanPage() {
     setOpen(true);
   }
 
-  function remove(id) {
+  async function remove(id) {
+    if (role !== 'ADMIN') return;
     if (!confirm('Hapus kebutuhan ini?')) return;
 
-    const next = items.filter((x) => x.id !== id);
+    try {
+      setDeletingId(id);
+      setError('');
 
-    setItems(next);
-    writeLocal('panticare_kebutuhan', next);
+      await apiRequest(`/needs/${id}`, {
+        method: 'DELETE',
+      });
+
+      await loadNeeds();
+    } catch (err) {
+      setError(err.message || 'Gagal menghapus kebutuhan.');
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   const priority = (p) =>
@@ -93,7 +179,17 @@ export default function KebutuhanPage() {
       ? 'bg-rose-100 text-rose-700'
       : p === 'Tinggi'
         ? 'bg-amber-100 text-amber-700'
-        : 'bg-sky-100 text-sky-700';
+        : p === 'Rendah'
+          ? 'bg-slate-100 text-slate-700'
+          : 'bg-sky-100 text-sky-700';
+
+  if (loading) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-500">
+        Memuat data kebutuhan...
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -107,7 +203,7 @@ export default function KebutuhanPage() {
           </p>
         </div>
 
-        {role !== 'pengguna' && (
+        {role === 'ADMIN' && (
           <button
             onClick={() => {
               setEditing(null);
@@ -121,6 +217,19 @@ export default function KebutuhanPage() {
           </button>
         )}
       </div>
+
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {error}
+          <button
+            type="button"
+            onClick={loadNeeds}
+            className="ml-2 font-semibold underline"
+          >
+            Coba lagi
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {[
@@ -214,22 +323,28 @@ export default function KebutuhanPage() {
                 {item.status}
               </span>
 
-              {role !== 'pengguna' && (
+              {role === 'ADMIN' && (
                 <div className="flex gap-2">
                   <button
                     onClick={() => edit(item)}
+                    disabled={deletingId === item.id}
                     aria-label="Edit"
-                    className="rounded-lg p-2 text-sky-700 hover:bg-sky-50"
+                    className="rounded-lg p-2 text-sky-700 hover:bg-sky-50 disabled:opacity-50"
                   >
                     <Pencil size={16} />
                   </button>
 
                   <button
                     onClick={() => remove(item.id)}
+                    disabled={deletingId === item.id}
                     aria-label="Hapus"
-                    className="rounded-lg p-2 text-rose-600 hover:bg-rose-50"
+                    className="rounded-lg p-2 text-rose-600 hover:bg-rose-50 disabled:opacity-50"
                   >
-                    <Trash2 size={16} />
+                    {deletingId === item.id ? (
+                      <span className="text-xs">...</span>
+                    ) : (
+                      <Trash2 size={16} />
+                    )}
                   </button>
                 </div>
               )}
@@ -244,7 +359,7 @@ export default function KebutuhanPage() {
         )}
       </div>
 
-      {open && (
+      {open && role === 'ADMIN' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
           <form
             onSubmit={save}
@@ -252,12 +367,16 @@ export default function KebutuhanPage() {
           >
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold">
-                {editing ? 'Edit Kebutuhan' : 'Tambah Kebutuhan'}
+                {editing !== null ? 'Edit Kebutuhan' : 'Tambah Kebutuhan'}
               </h2>
 
               <button
                 type="button"
-                onClick={() => setOpen(false)}
+                onClick={() => {
+                  setOpen(false);
+                  setEditing(null);
+                  setForm(EMPTY);
+                }}
               >
                 <X />
               </button>
@@ -344,14 +463,23 @@ export default function KebutuhanPage() {
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setOpen(false)}
+                onClick={() => {
+                  setOpen(false);
+                  setEditing(null);
+                  setForm(EMPTY);
+                }}
+                disabled={saving}
                 className="rounded-xl border px-4 py-2.5"
               >
                 Batal
               </button>
 
-              <button className="rounded-xl bg-emerald-600 px-4 py-2.5 font-semibold text-white">
-                Simpan
+              <button
+                type="submit"
+                disabled={saving}
+                className="rounded-xl bg-emerald-600 px-4 py-2.5 font-semibold text-white disabled:opacity-50"
+              >
+                {saving ? 'Menyimpan...' : 'Simpan'}
               </button>
             </div>
           </form>

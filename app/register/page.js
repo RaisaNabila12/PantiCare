@@ -1,10 +1,10 @@
-
 'use client';
 
 import { useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Heart } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { apiRequest } from '../lib/api';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -39,64 +39,33 @@ export default function RegisterPage() {
 
     setLoading(true);
 
-    const demoRegister = () => {
-      // Simpan data demo untuk kebutuhan frontend.
-      // Jangan gunakan penyimpanan password asli di localStorage
-      // untuk aplikasi produksi.
-      localStorage.setItem(
-        'panticare_user',
-        JSON.stringify({
-          name: formData.name,
-          email: formData.email,
-        })
-      );
-
-      setMessage({
-        type: 'success',
-        text: 'Registrasi Berhasil (Mode Demo)! Mengalihkan ke login...',
-      });
-
-      setTimeout(() => {
-        router.push('/login');
-      }, 1500);
-    };
-
     try {
-      const apiUrl =
-        process.env.NEXT_PUBLIC_API_URL ||
-        'http://localhost:5000/api';
-
-      const res = await fetch(`${apiUrl}/register`, {
+      const data = await apiRequest('/auth/register', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
         body: JSON.stringify({
-          name: formData.name,
-          email: formData.email,
+          name: formData.name.trim(),
+          email: formData.email.trim(),
           password: formData.password,
         }),
       });
 
-      if (!res.ok) {
-        throw new Error('Gagal mendaftar dari server API');
-      }
-
       setMessage({
         type: 'success',
-        text: 'Registrasi berhasil! Mengalihkan ke halaman login...',
+        text:
+          data.message ||
+          'Registrasi berhasil! Mengalihkan ke login...',
       });
 
       setTimeout(() => {
         router.push('/login');
       }, 1500);
     } catch (err) {
-      console.warn(
-        'Backend belum tersedia, menggunakan mode demo:',
-        err.message
-      );
-
-      demoRegister();
+      setMessage({
+        type: 'error',
+        text:
+          err.message ||
+          'Registrasi gagal. Silakan coba lagi.',
+      });
     } finally {
       setLoading(false);
     }
