@@ -6,6 +6,11 @@ import {
 } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  existsSync,
+  unlinkSync,
+} from 'fs';
+import { resolve, basename, extname, sep } from 'path';
 
 @Injectable()
 export class DonationsService {
@@ -169,7 +174,7 @@ export class DonationsService {
     return donation.proofUrl;
   }
 
-  // Hanya ADMIN yang dapat mengubah status melalui controller.
+  // Mengubah status donasi.
   async updateStatus(id: number, status: string) {
     const donation = await this.prisma.donation.findUnique({
       where: { id },
@@ -191,5 +196,58 @@ export class DonationsService {
         updatedAt: true,
       },
     });
+  }
+
+  // Menghapus data donasi sekaligus file bukti transfer.
+  async remove(id: number) {
+    const donation = await this.prisma.donation.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        proofUrl: true,
+      },
+    });
+
+    if (!donation) {
+      throw new NotFoundException('Donasi tidak ditemukan');
+    }
+
+    // Hapus record dari database terlebih dahulu.
+    const deletedDonation = await this.prisma.donation.delete({
+      where: { id },
+    });
+
+    // Jika memiliki bukti transfer, hapus file fisiknya.
+    if (donation.proofUrl) {
+      const fileName = basename(donation.proofUrl);
+
+      const uploadDirectory = resolve(
+        process.cwd(),
+        'uploads',
+        'donations',
+      );
+
+      const filePath = resolve(
+        uploadDirectory,
+        fileName,
+      );
+
+      // Pastikan file berada di folder upload yang benar.
+      if (
+        filePath.startsWith(uploadDirectory + sep) &&
+        ['.jpg', '.jpeg', '.png', '.pdf'].includes(
+          extname(fileName).toLowerCase(),
+        )
+      ) {
+        if (existsSync(filePath)) {
+          unlinkSync(filePath);
+        }
+      }
+    }
+
+    return {
+      message: 'Data donasi dan bukti transfer berhasil dihapus',
+      data: deletedDonation,
+    };
   }
 }

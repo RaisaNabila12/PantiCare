@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../../lib/api';
+import { Trash2, RefreshCw } from 'lucide-react';
 
 function rupiah(value) {
   return new Intl.NumberFormat('id-ID', {
@@ -36,7 +37,9 @@ export default function DonasiPage() {
   const [role, setRole] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [updatingId, setUpdatingId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
 
   async function loadDonasi() {
     try {
@@ -71,6 +74,7 @@ export default function DonasiPage() {
     try {
       setUpdatingId(id);
       setError('');
+      setSuccess('');
 
       await apiRequest(`/donations/${id}/status`, {
         method: 'PATCH',
@@ -78,12 +82,45 @@ export default function DonasiPage() {
       });
 
       await loadDonasi();
+      setSuccess('Status donasi berhasil diperbarui.');
     } catch (err) {
       setError(
         err.message || 'Gagal memperbarui status verifikasi.'
       );
     } finally {
       setUpdatingId(null);
+    }
+  }
+
+  async function deleteDonation(item) {
+    if (role !== 'ADMIN') return;
+
+    const confirmed = window.confirm(
+      `Apakah kamu yakin ingin menghapus donasi dari ${
+        item.user?.name || 'Donatur'
+      } sebesar ${rupiah(item.amount)}?\n\nData yang dihapus tidak dapat dikembalikan.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setDeletingId(item.id);
+      setError('');
+      setSuccess('');
+
+      await apiRequest(`/donations/${item.id}`, {
+        method: 'DELETE',
+      });
+
+      setDonasi((previous) =>
+        previous.filter((donation) => donation.id !== item.id)
+      );
+
+      setSuccess('Data donasi berhasil dihapus.');
+    } catch (err) {
+      setError(err.message || 'Gagal menghapus data donasi.');
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -98,13 +135,25 @@ export default function DonasiPage() {
   return (
     <div className="space-y-6">
       {/* Judul halaman */}
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">
-          Pencatatan Donasi
-        </h1>
-        <p className="text-sm text-slate-500">
-          Rekapitulasi donasi PantiCare.
-        </p>
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">
+            Pencatatan Donasi
+          </h1>
+          <p className="text-sm text-slate-500">
+            Rekapitulasi donasi PantiCare.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={loadDonasi}
+          disabled={loading}
+          className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+        >
+          <RefreshCw size={16} />
+          Muat ulang
+        </button>
       </div>
 
       {/* Pesan error */}
@@ -118,6 +167,13 @@ export default function DonasiPage() {
           >
             Coba lagi
           </button>
+        </div>
+      )}
+
+      {/* Pesan berhasil */}
+      {success && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
+          {success}
         </div>
       )}
 
@@ -157,26 +213,19 @@ export default function DonasiPage() {
           <table className="w-full min-w-[1000px] text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
               <tr>
-                <th className="p-4 font-semibold">
-                  Donatur
-                </th>
-                <th className="p-4 font-semibold">
-                  Jumlah Donasi
-                </th>
-                <th className="p-4 font-semibold">
-                  Metode Pembayaran
-                </th>
-                <th className="p-4 font-semibold">
-                  Tanggal
-                </th>
-                <th className="p-4 font-semibold">
-                  Status
-                </th>
+                <th className="p-4 font-semibold">Donatur</th>
+                <th className="p-4 font-semibold">Jumlah Donasi</th>
+                <th className="p-4 font-semibold">Metode Pembayaran</th>
+                <th className="p-4 font-semibold">Tanggal</th>
+                <th className="p-4 font-semibold">Status</th>
 
                 {role === 'ADMIN' && (
-                  <th className="p-4 font-semibold">
-                    Verifikasi
-                  </th>
+                  <>
+                    <th className="p-4 font-semibold">Verifikasi</th>
+                    <th className="p-4 text-center font-semibold">
+                      Aksi
+                    </th>
+                  </>
                 )}
               </tr>
             </thead>
@@ -188,27 +237,22 @@ export default function DonasiPage() {
                     key={item.id}
                     className="transition-colors hover:bg-slate-50/70"
                   >
-                    {/* Donatur */}
                     <td className="p-4 font-semibold text-slate-800">
                       {item.user?.name || 'Donatur'}
                     </td>
 
-                    {/* Jumlah donasi */}
                     <td className="p-4 font-bold text-emerald-600">
                       {rupiah(item.amount)}
                     </td>
 
-                    {/* Metode pembayaran */}
                     <td className="p-4 text-slate-600">
                       {item.paymentMethod || '-'}
                     </td>
 
-                    {/* Tanggal */}
                     <td className="p-4 text-slate-600">
                       {formatTanggal(item.createdAt)}
                     </td>
 
-                    {/* Kolom status */}
                     <td className="p-4">
                       <span
                         className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${
@@ -223,45 +267,58 @@ export default function DonasiPage() {
                       </span>
                     </td>
 
-                    {/* Kolom verifikasi khusus admin */}
                     {role === 'ADMIN' && (
-                      <td className="p-4">
-                        <select
-                          aria-label={`Verifikasi donasi ${item.id}`}
-                          value={item.status || 'PENDING'}
-                          disabled={updatingId === item.id}
-                          onChange={(e) =>
-                            updateStatus(
-                              item.id,
-                              e.target.value
-                            )
-                          }
-                          className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          <option value="PENDING">
-                            Menunggu
-                          </option>
-                          <option value="VERIFIED">
-                            Diterima
-                          </option>
-                          <option value="REJECTED">
-                            Ditolak
-                          </option>
-                        </select>
+                      <>
+                        <td className="p-4">
+                          <select
+                            aria-label={`Verifikasi donasi ${item.id}`}
+                            value={item.status || 'PENDING'}
+                            disabled={
+                              updatingId === item.id ||
+                              deletingId === item.id
+                            }
+                            onChange={(e) =>
+                              updateStatus(item.id, e.target.value)
+                            }
+                            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <option value="PENDING">Menunggu</option>
+                            <option value="VERIFIED">Diterima</option>
+                            <option value="REJECTED">Ditolak</option>
+                          </select>
 
-                        {updatingId === item.id && (
-                          <p className="mt-1 text-xs text-slate-400">
-                            Menyimpan...
-                          </p>
-                        )}
-                      </td>
+                          {updatingId === item.id && (
+                            <p className="mt-1 text-xs text-slate-400">
+                              Menyimpan...
+                            </p>
+                          )}
+                        </td>
+
+                        <td className="p-4 text-center">
+                          <button
+                            type="button"
+                            onClick={() => deleteDonation(item)}
+                            disabled={
+                              deletingId === item.id ||
+                              updatingId === item.id
+                            }
+                            title="Hapus donasi"
+                            className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-600 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <Trash2 size={15} />
+                            {deletingId === item.id
+                              ? 'Menghapus...'
+                              : 'Hapus'}
+                          </button>
+                        </td>
+                      </>
                     )}
                   </tr>
                 ))
               ) : (
                 <tr>
                   <td
-                    colSpan={role === 'ADMIN' ? 6 : 5}
+                    colSpan={role === 'ADMIN' ? 7 : 5}
                     className="p-10 text-center text-slate-500"
                   >
                     Belum ada data donasi.
