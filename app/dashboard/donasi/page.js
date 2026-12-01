@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../../lib/api';
-import { Trash2, RefreshCw } from 'lucide-react';
+import { Trash2, RefreshCw, Upload } from 'lucide-react';
 
 function rupiah(value) {
   return new Intl.NumberFormat('id-ID', {
@@ -40,13 +40,13 @@ export default function DonasiPage() {
   const [success, setSuccess] = useState('');
   const [updatingId, setUpdatingId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const [uploadingId, setUploadingId] = useState(null);
 
   async function loadDonasi() {
     try {
       setError('');
 
       const data = await apiRequest('/donations');
-
       setDonasi(Array.isArray(data) ? data : []);
     } catch (err) {
       setError(err.message || 'Gagal mengambil data donasi.');
@@ -89,6 +89,49 @@ export default function DonasiPage() {
       );
     } finally {
       setUpdatingId(null);
+    }
+  }
+
+  async function uploadProof(id, file) {
+    if (!file) return;
+
+    const allowedTypes = [
+      'image/jpeg',
+      'image/png',
+      'application/pdf',
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      setError('File harus berupa JPG, PNG, atau PDF.');
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Ukuran file maksimal 5 MB.');
+      return;
+    }
+
+    try {
+      setUploadingId(id);
+      setError('');
+      setSuccess('');
+
+      const formData = new FormData();
+      formData.append('file', file);
+
+      await apiRequest(`/donations/${id}/proof`, {
+        method: 'POST',
+        body: formData,
+      });
+
+      await loadDonasi();
+      setSuccess('Bukti pembayaran berhasil diunggah.');
+    } catch (err) {
+      setError(
+        err.message || 'Gagal mengunggah bukti pembayaran.'
+      );
+    } finally {
+      setUploadingId(null);
     }
   }
 
@@ -210,7 +253,7 @@ export default function DonasiPage() {
       {/* Tabel donasi */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1000px] text-left text-sm">
+          <table className="w-full min-w-[1100px] text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
               <tr>
                 <th className="p-4 font-semibold">Donatur</th>
@@ -218,6 +261,7 @@ export default function DonasiPage() {
                 <th className="p-4 font-semibold">Metode Pembayaran</th>
                 <th className="p-4 font-semibold">Tanggal</th>
                 <th className="p-4 font-semibold">Status</th>
+                <th className="p-4 font-semibold">Bukti Pembayaran</th>
 
                 {role === 'ADMIN' && (
                   <>
@@ -267,6 +311,51 @@ export default function DonasiPage() {
                       </span>
                     </td>
 
+                    {/* Upload atau lihat bukti pembayaran */}
+                    <td className="p-4">
+                      {item.proofUrl ? (
+                        <a
+                          href={item.proofUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-semibold text-emerald-600 underline"
+                        >
+                          Lihat / Unduh Bukti
+                        </a>
+                      ) : role !== 'ADMIN' &&
+                        item.status === 'PENDING' ? (
+                        <label className="inline-flex cursor-pointer flex-col gap-2">
+                          <span className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700">
+                            <Upload size={14} />
+                            {uploadingId === item.id
+                              ? 'Mengunggah...'
+                              : 'Upload Bukti'}
+                          </span>
+
+                          <input
+                            type="file"
+                            accept=".jpg,.jpeg,.png,.pdf"
+                            disabled={uploadingId === item.id}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+
+                              if (file) {
+                                uploadProof(item.id, file);
+                              }
+
+                              e.target.value = '';
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                      ) : (
+                        <span className="text-slate-400">
+                          Belum tersedia
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Aksi khusus admin */}
                     {role === 'ADMIN' && (
                       <>
                         <td className="p-4">
@@ -318,7 +407,7 @@ export default function DonasiPage() {
               ) : (
                 <tr>
                   <td
-                    colSpan={role === 'ADMIN' ? 7 : 5}
+                    colSpan={role === 'ADMIN' ? 8 : 6}
                     className="p-10 text-center text-slate-500"
                   >
                     Belum ada data donasi.
@@ -336,6 +425,9 @@ export default function DonasiPage() {
               {donasi.length}
             </span>{' '}
             transaksi donasi.
+          </p>
+          <p className="mt-1 text-xs text-slate-400">
+            Format bukti: JPG, PNG, atau PDF. Maksimal 5 MB.
           </p>
         </div>
       </div>

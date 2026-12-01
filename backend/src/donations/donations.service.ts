@@ -4,31 +4,22 @@ import {
   ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
-
 import { PrismaService } from '../prisma/prisma.service.js';
-import {
-  existsSync,
-  unlinkSync,
-} from 'fs';
-import { resolve, basename, extname, sep } from 'path';
+import { CloudinaryService } from '../cloudinary/cloudinary.service.js';
+import { unlink } from 'fs/promises';
+import { join } from 'path';
 
 @Injectable()
 export class DonationsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cloudinaryService: CloudinaryService,
+  ) {}
 
-  // ADMIN dapat melihat semua donasi.
-  // USER hanya dapat melihat donasi miliknya sendiri.
   async findAll(userId: number, role: string) {
     return this.prisma.donation.findMany({
       where: role === 'ADMIN' ? {} : { userId },
-      select: {
-        id: true,
-        userId: true,
-        amount: true,
-        paymentMethod: true,
-        status: true,
-        createdAt: true,
-        updatedAt: true,
+      include: {
         user: {
           select: {
             id: true,
@@ -41,27 +32,10 @@ export class DonationsService {
     });
   }
 
-  // ADMIN dapat melihat semua detail donasi.
-  // USER hanya dapat melihat detail donasi miliknya sendiri.
   async findOne(id: number, userId: number, role: string) {
     const donation = await this.prisma.donation.findUnique({
       where: { id },
-      select: {
-        id: true,
-        userId: true,
-        amount: true,
-        paymentMethod: true,
-        status: true,
-        createdAt: true,
-        updatedAt: true,
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-      },
+      include: { user: true },
     });
 
     if (!donation) {
@@ -69,15 +43,12 @@ export class DonationsService {
     }
 
     if (role !== 'ADMIN' && donation.userId !== userId) {
-      throw new ForbiddenException(
-        'Kamu tidak memiliki akses ke donasi ini',
-      );
+      throw new ForbiddenException('Akses ditolak');
     }
 
     return donation;
   }
 
-  // Membuat donasi baru.
   async create(
     userId: number,
     amount: number,
@@ -88,28 +59,13 @@ export class DonationsService {
         userId,
         amount,
         paymentMethod,
-        status: 'PENDING',
-      },
-      select: {
-        id: true,
-        userId: true,
-        amount: true,
-        paymentMethod: true,
-        status: true,
-        createdAt: true,
       },
     });
   }
 
-  // Memastikan pengguna boleh mengunggah bukti untuk donasi ini.
   async assertCanUploadProof(id: number, userId: number) {
     const donation = await this.prisma.donation.findUnique({
       where: { id },
-      select: {
-        id: true,
-        userId: true,
-        status: true,
-      },
     });
 
     if (!donation) {
@@ -117,68 +73,50 @@ export class DonationsService {
     }
 
     if (donation.userId !== userId) {
-      throw new ForbiddenException(
-        'Kamu tidak memiliki akses ke donasi ini',
-      );
+      throw new ForbiddenException('Akses ditolak');
     }
 
     if (donation.status !== 'PENDING') {
       throw new BadRequestException(
-        'Bukti pembayaran hanya dapat diunggah untuk donasi berstatus PENDING',
+        'Bukti hanya dapat diunggah untuk donasi berstatus PENDING',
       );
     }
+
+    return donation;
   }
 
-  // Mengunggah bukti pembayaran.
-  async uploadProof(id: number, userId: number, proofUrl: string) {
+  async uploadProof(
+    id: number,
+    userId: number,
+    proofUrl: string,
+  ) {
     await this.assertCanUploadProof(id, userId);
 
     return this.prisma.donation.update({
       where: { id },
       data: { proofUrl },
-      select: {
-        id: true,
-        userId: true,
-        amount: true,
-        status: true,
-        proofUrl: true,
-        updatedAt: true,
-      },
     });
   }
 
-  // Hanya pemilik donasi atau ADMIN yang boleh mengambil lokasi file bukti.
-  async getProofPath(id: number, userId: number, role: string) {
-    const donation = await this.prisma.donation.findUnique({
-      where: { id },
-      select: {
-        userId: true,
-        proofUrl: true,
-      },
-    });
-
-    if (!donation) {
-      throw new NotFoundException('Donasi tidak ditemukan');
-    }
-
-    if (role !== 'ADMIN' && donation.userId !== userId) {
-      throw new ForbiddenException(
-        'Kamu tidak memiliki akses ke bukti donasi ini',
-      );
-    }
+  async getProofPath(
+    id: number,
+    userId: number,
+    role: string,
+  ) {
+    const donation = await this.findOne(id, userId, role);
 
     if (!donation.proofUrl) {
-      throw new NotFoundException('Bukti transfer belum diunggah');
+      throw new NotFoundException(
+        'Bukti donasi belum tersedia',
+      );
     }
 
     return donation.proofUrl;
   }
 
-  // Mengubah status donasi.
   async updateStatus(id: number, status: string) {
     const donation = await this.prisma.donation.findUnique({
       where: { id },
-      select: { id: true },
     });
 
     if (!donation) {
@@ -188,66 +126,71 @@ export class DonationsService {
     return this.prisma.donation.update({
       where: { id },
       data: { status },
-      select: {
-        id: true,
-        userId: true,
-        amount: true,
-        status: true,
-        updatedAt: true,
-      },
     });
   }
 
-  // Menghapus data donasi sekaligus file bukti transfer.
+  private async deleteCloudinaryFile(fileUrl: string) {
+    const match = fileUrl.match(
+      /\/(image|raw)\/upload\/(?:v\d+\/)?(.+)$/,
+    );
+
+    if (!match) return;
+
+    const resourceType = match[1] as 'image' | 'raw';
+    let publicId = decodeURIComponent(match[2]);
+
+    if (resourceType === 'image') {
+      publicId = publicId.replace(/\.[^/.]+$/, '');
+    }
+
+    await this.cloudinaryService.deleteFile(
+      publicId,
+      resourceType,
+    );
+  }
+
   async remove(id: number) {
     const donation = await this.prisma.donation.findUnique({
       where: { id },
-      select: {
-        id: true,
-        proofUrl: true,
-      },
     });
 
     if (!donation) {
       throw new NotFoundException('Donasi tidak ditemukan');
     }
 
-    // Hapus record dari database terlebih dahulu.
-    const deletedDonation = await this.prisma.donation.delete({
+    const deleted = await this.prisma.donation.delete({
       where: { id },
     });
 
-    // Jika memiliki bukti transfer, hapus file fisiknya.
     if (donation.proofUrl) {
-      const fileName = basename(donation.proofUrl);
+      try {
+        if (/^https?:\/\//i.test(donation.proofUrl)) {
+          await this.deleteCloudinaryFile(donation.proofUrl);
+        } else {
+          const fileName = donation.proofUrl.split('/').pop();
 
-      const uploadDirectory = resolve(
-        process.cwd(),
-        'uploads',
-        'donations',
-      );
-
-      const filePath = resolve(
-        uploadDirectory,
-        fileName,
-      );
-
-      // Pastikan file berada di folder upload yang benar.
-      if (
-        filePath.startsWith(uploadDirectory + sep) &&
-        ['.jpg', '.jpeg', '.png', '.pdf'].includes(
-          extname(fileName).toLowerCase(),
-        )
-      ) {
-        if (existsSync(filePath)) {
-          unlinkSync(filePath);
+          if (fileName) {
+            await unlink(
+              join(
+                process.cwd(),
+                'uploads',
+                'donations',
+                fileName,
+              ),
+            );
+          }
         }
+      } catch (error) {
+        console.error(
+          'Gagal menghapus file bukti donasi:',
+          error,
+        );
       }
     }
 
     return {
-      message: 'Data donasi dan bukti transfer berhasil dihapus',
-      data: deletedDonation,
+      message: 'Donasi berhasil dihapus',
+      data: deleted,
     };
   }
 }

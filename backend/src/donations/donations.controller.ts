@@ -14,21 +14,21 @@ import {
   UseInterceptors,
   ParseIntPipe,
   StreamableFile,
+  NotFoundException,
+  InternalServerErrorException,
 } from '@nestjs/common';
 
 import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import type { Response } from 'express';
-import { diskStorage } from 'multer';
-import { extname, join, resolve, sep } from 'path';
+import { extname, basename, resolve, sep } from 'path';
 import {
   existsSync,
-  mkdirSync,
   createReadStream,
-  unlinkSync,
 } from 'fs';
-import { randomUUID } from 'crypto';
 
 import { DonationsService } from './donations.service.js';
+import { CloudinaryService } from '../cloudinary/cloudinary.service.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
@@ -45,9 +45,9 @@ interface AuthenticatedRequest {
 export class DonationsController {
   constructor(
     private readonly donationsService: DonationsService,
+    private readonly cloudinaryService: CloudinaryService,
   ) {}
 
-  // GET semua donasi
   @Get()
   @Roles('ADMIN', 'USER')
   findAll(@Req() req: AuthenticatedRequest) {
@@ -57,7 +57,6 @@ export class DonationsController {
     );
   }
 
-  // GET detail donasi
   @Get(':id')
   @Roles('ADMIN', 'USER')
   findOne(
@@ -71,7 +70,6 @@ export class DonationsController {
     );
   }
 
-  // POST membuat donasi baru
   @Post()
   @Roles('USER')
   create(
@@ -112,36 +110,11 @@ export class DonationsController {
     );
   }
 
-  // POST upload bukti donasi
   @Post(':id/proof')
   @Roles('USER')
   @UseInterceptors(
     FileInterceptor('file', {
-      storage: diskStorage({
-        destination: (req, file, callback) => {
-          const uploadPath = join(
-            process.cwd(),
-            'uploads',
-            'donations',
-          );
-
-          if (!existsSync(uploadPath)) {
-            mkdirSync(uploadPath, { recursive: true });
-          }
-
-          callback(null, uploadPath);
-        },
-        filename: (req, file, callback) => {
-          const extension = extname(
-            file.originalname,
-          ).toLowerCase();
-
-          callback(
-            null,
-            `${randomUUID()}${extension}`,
-          );
-        },
-      }),
+      storage: memoryStorage(),
       limits: {
         fileSize: 5 * 1024 * 1024,
       },
@@ -180,29 +153,13 @@ export class DonationsController {
       file.originalname,
     ).toLowerCase();
 
-    const validExtensions = [
-      '.jpg',
-      '.jpeg',
-      '.png',
-      '.pdf',
-    ];
-
-    if (!validExtensions.includes(extension)) {
-      unlinkSync(file.path);
-
+    if (!['.jpg', '.jpeg', '.png', '.pdf'].includes(extension)) {
       throw new BadRequestException(
-        'Format file tidak valid',
+        'Format file harus JPG, PNG, atau PDF',
       );
     }
 
-    const chunks: Buffer[] = [];
-    const stream = createReadStream(file.path);
-
-    for await (const chunk of stream) {
-      chunks.push(Buffer.from(chunk));
-    }
-
-    const buffer = Buffer.concat(chunks);
+    const buffer = file.buffer;
 
     const isJpeg =
       buffer.length >= 3 &&
@@ -224,7 +181,7 @@ export class DonationsController {
       buffer.subarray(0, 5).toString() === '%PDF-';
 
     const validFile =
-      extension === '.jpg' || extension === '.jpeg'
+      ['.jpg', '.jpeg'].includes(extension)
         ? isJpeg
         : extension === '.png'
           ? isPng
@@ -233,38 +190,49 @@ export class DonationsController {
             : false;
 
     if (!validFile) {
-      unlinkSync(file.path);
-
       throw new BadRequestException(
         'Isi file tidak sesuai dengan format yang diizinkan',
       );
     }
 
-    const proofUrl = `/uploads/donations/${file.filename}`;
+    // Pastikan pengguna memang boleh mengunggah bukti.
+    await this.donationsService.assertCanUploadProof(
+      id,
+      req.user.id,
+    );
+
+    const resourceType = extension === '.pdf' ? 'raw' : 'image';
+
+    const uploadedFile = await this.cloudinaryService.uploadFile(
+      file,
+      'donations',
+      resourceType,
+    );
 
     try {
       return await this.donationsService.uploadProof(
         id,
         req.user.id,
-        proofUrl,
+        uploadedFile.secure_url,
       );
     } catch (error) {
-      if (existsSync(file.path)) {
-        unlinkSync(file.path);
-      }
+      await this.cloudinaryService.deleteFile(
+        uploadedFile.public_id,
+        resourceType,
+      );
 
       throw error;
     }
   }
 
-  // GET bukti donasi
+  // Mengambil bukti donasi dari Cloudinary atau file lokal lama.
   @Get(':id/proof')
   @Roles('ADMIN', 'USER')
   async getProof(
     @Param('id', ParseIntPipe) id: number,
     @Req() req: AuthenticatedRequest,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<StreamableFile> {
+  ): Promise<StreamableFile | void> {
     const proofPath =
       await this.donationsService.getProofPath(
         id,
@@ -272,13 +240,14 @@ export class DonationsController {
         req.user.role,
       );
 
-    const fileName = proofPath.split('/').pop();
-
-    if (!fileName) {
-      throw new BadRequestException(
-        'Path bukti donasi tidak valid',
-      );
+    // File Cloudinary: redirect ke URL penyimpanan.
+    if (/^https?:\/\//i.test(proofPath)) {
+      res.redirect(proofPath);
+      return;
     }
+
+    // Kompatibilitas dengan file lokal yang sudah ada.
+    const fileName = basename(proofPath);
 
     const extension = extname(fileName).toLowerCase();
 
@@ -317,7 +286,7 @@ export class DonationsController {
     }
 
     if (!existsSync(absolutePath)) {
-      throw new BadRequestException(
+      throw new NotFoundException(
         'File bukti donasi tidak ditemukan',
       );
     }
@@ -333,7 +302,6 @@ export class DonationsController {
     );
   }
 
-  // PATCH update status donasi (ADMIN saja)
   @Patch(':id/status')
   @Roles('ADMIN')
   updateStatus(
@@ -364,7 +332,6 @@ export class DonationsController {
     );
   }
 
-  // DELETE menghapus donasi (ADMIN saja)
   @Delete(':id')
   @Roles('ADMIN')
   remove(@Param('id', ParseIntPipe) id: number) {

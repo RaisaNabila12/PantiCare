@@ -3,12 +3,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { Prisma } from '@prisma/client';
-import type {
-  NeedPriority,
-  NeedStatus,
-} from '@prisma/client';
 
+type NeedPriority = 'VERY_HIGH' | 'HIGH' | 'MEDIUM' | 'LOW';
+
+type NeedStatus =
+  | 'NOT_FULFILLED'
+  | 'PARTIALLY_FULFILLED'
+  | 'FULFILLED';
 
 @Injectable()
 export class NeedsService {
@@ -44,7 +45,13 @@ export class NeedsService {
 
   async update(
     id: number,
-    data: Prisma.NeedUpdateInput,
+    data: {
+      name?: string;
+      amount?: string;
+      priority?: NeedPriority;
+      status?: NeedStatus;
+      notes?: string | null;
+    },
   ) {
     await this.findOne(id);
 

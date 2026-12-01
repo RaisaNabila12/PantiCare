@@ -14,17 +14,11 @@ import {
 } from '@nestjs/common';
 
 import { FileInterceptor } from '@nestjs/platform-express';
-import { diskStorage } from 'multer';
-import { extname, join } from 'path';
-import {
-  existsSync,
-  mkdirSync,
-  createReadStream,
-  unlinkSync,
-} from 'fs';
-import { randomUUID } from 'crypto';
+import { memoryStorage } from 'multer';
+import { extname } from 'path';
 
 import { ActivitiesService } from './activities.service.js';
+import { CloudinaryService } from '../cloudinary/cloudinary.service.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
@@ -34,6 +28,7 @@ import { Roles } from '../auth/roles.decorator.js';
 export class ActivitiesController {
   constructor(
     private readonly activitiesService: ActivitiesService,
+    private readonly cloudinaryService: CloudinaryService,
   ) {}
 
   @Get()
@@ -73,27 +68,7 @@ export class ActivitiesController {
   @Roles('ADMIN')
   @UseInterceptors(
     FileInterceptor('file', {
-      storage: diskStorage({
-        destination: (req, file, callback) => {
-          const uploadPath = join(
-            process.cwd(),
-            'uploads',
-            'activities',
-          );
-
-          if (!existsSync(uploadPath)) {
-            mkdirSync(uploadPath, { recursive: true });
-          }
-
-          callback(null, uploadPath);
-        },
-        filename: (req, file, callback) => {
-          callback(
-            null,
-            `${randomUUID()}${extname(file.originalname).toLowerCase()}`,
-          );
-        },
-      }),
+      storage: memoryStorage(),
       limits: {
         fileSize: 2 * 1024 * 1024,
       },
@@ -131,21 +106,12 @@ export class ActivitiesController {
     ).toLowerCase();
 
     if (!['.jpg', '.jpeg', '.png'].includes(extension)) {
-      unlinkSync(file.path);
-
       throw new BadRequestException(
         'Format gambar harus JPG, JPEG, atau PNG',
       );
     }
 
-    const chunks: Buffer[] = [];
-    const stream = createReadStream(file.path);
-
-    for await (const chunk of stream) {
-      chunks.push(Buffer.from(chunk));
-    }
-
-    const buffer = Buffer.concat(chunks);
+    const buffer = file.buffer;
 
     const isJpeg =
       buffer.length >= 3 &&
@@ -168,23 +134,26 @@ export class ActivitiesController {
         : extension === '.png' && isPng;
 
     if (!validFile) {
-      unlinkSync(file.path);
-
       throw new BadRequestException(
         'Isi file tidak sesuai dengan format gambar',
       );
     }
 
-    const imageUrl = `/uploads/activities/${file.filename}`;
+    const uploadedFile = await this.cloudinaryService.uploadFile(
+      file,
+      'activities',
+      'image',
+    );
 
     try {
       return await this.activitiesService.update(id, {
-        imageUrl,
+        imageUrl: uploadedFile.secure_url,
       });
     } catch (error) {
-      if (existsSync(file.path)) {
-        unlinkSync(file.path);
-      }
+      await this.cloudinaryService.deleteFile(
+        uploadedFile.public_id,
+        'image',
+      );
 
       throw error;
     }
