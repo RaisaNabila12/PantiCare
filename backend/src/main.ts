@@ -1,16 +1,25 @@
+import { LoggingInterceptor } from './common/interceptors/logging.interceptor.js';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface';
 import { AppModule } from './app.module.js';
+import { CustomLogger } from './common/logger/custom.logger.js';
 import express from 'express';
 import { join } from 'path';
 
 async function bootstrap() {
-  console.log('[BOOT] Starting NestJS application...');
+  const logger = new CustomLogger();
 
-  const app = await NestFactory.create(AppModule);
+  logger.log('Starting NestJS application...', 'Bootstrap');
 
-  console.log('[BOOT] NestJS application created');
+  const app = await NestFactory.create(AppModule, {
+    bufferLogs: true,
+  });
+
+  app.useLogger(logger);
+  app.useGlobalInterceptors(new LoggingInterceptor());
+
+  logger.log('NestJS application created', 'Bootstrap');
 
   const allowedOrigins = [
     'http://localhost:3001',
@@ -26,7 +35,7 @@ async function bootstrap() {
       if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);
       } else {
-        console.error('[CORS] Origin not allowed:', origin);
+        logger.warn(`Origin not allowed: ${origin}`, 'CORS');
         callback(new Error('Not allowed by CORS'));
       }
     },
@@ -35,12 +44,10 @@ async function bootstrap() {
   };
 
   app.enableCors(corsOptions);
-
-  console.log('[BOOT] CORS configured');
+  logger.log('CORS configured', 'Bootstrap');
 
   app.use('/uploads', express.static(join(process.cwd(), 'uploads')));
-
-  console.log('[BOOT] Static uploads configured');
+  logger.log('Static uploads configured', 'Bootstrap');
 
   app.useGlobalPipes(
     new ValidationPipe({
@@ -50,18 +57,23 @@ async function bootstrap() {
     }),
   );
 
-  console.log('[BOOT] ValidationPipe configured');
+  logger.log('ValidationPipe configured', 'Bootstrap');
 
   const port = process.env.PORT ?? 3000;
 
-  console.log('[BOOT] Starting server on port:', port);
-
   await app.listen(port);
 
-  console.log('[BOOT] NestJS server started successfully');
+  logger.log(`NestJS server started on port ${port}`, 'Bootstrap');
 }
 
 bootstrap().catch((error) => {
-  console.error('[BOOT ERROR] NestJS failed to start:', error);
+  const logger = new CustomLogger();
+
+  logger.error(
+    'NestJS failed to start',
+    error instanceof Error ? error.stack : String(error),
+    'Bootstrap',
+  );
+
   throw error;
 });
