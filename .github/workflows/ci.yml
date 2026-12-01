@@ -4,11 +4,11 @@ on:
   push:
     branches:
       - main
-      - feature/PP-24-integrasi-frontend-backend
+      - feature/PP-25-ci-cd-github-actions
   pull_request:
     branches:
       - main
-
+      
 jobs:
   frontend:
     name: Frontend Build and Lint
