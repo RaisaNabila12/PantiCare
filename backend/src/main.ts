@@ -6,9 +6,12 @@ import express from 'express';
 import { join } from 'path';
 
 async function bootstrap() {
+  console.log('[BOOT] Starting NestJS application...');
+
   const app = await NestFactory.create(AppModule);
 
-  // Alamat frontend yang diizinkan mengakses backend
+  console.log('[BOOT] NestJS application created');
+
   const allowedOrigins = [
     'http://localhost:3001',
     'http://localhost:3000',
@@ -18,12 +21,12 @@ async function bootstrap() {
       .filter(Boolean),
   ];
 
-  // Konfigurasi CORS
   const corsOptions: CorsOptions = {
     origin: (origin, callback) => {
       if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);
       } else {
+        console.error('[CORS] Origin not allowed:', origin);
         callback(new Error('Not allowed by CORS'));
       }
     },
@@ -33,13 +36,12 @@ async function bootstrap() {
 
   app.enableCors(corsOptions);
 
-  // Folder uploads untuk file lokal lama
-  app.use(
-    '/uploads',
-    express.static(join(process.cwd(), 'uploads')),
-  );
+  console.log('[BOOT] CORS configured');
 
-  // Validasi request
+  app.use('/uploads', express.static(join(process.cwd(), 'uploads')));
+
+  console.log('[BOOT] Static uploads configured');
+
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
@@ -48,8 +50,18 @@ async function bootstrap() {
     }),
   );
 
-  // Jalankan server
-  await app.listen(process.env.PORT ?? 3000);
+  console.log('[BOOT] ValidationPipe configured');
+
+  const port = process.env.PORT ?? 3000;
+
+  console.log('[BOOT] Starting server on port:', port);
+
+  await app.listen(port);
+
+  console.log('[BOOT] NestJS server started successfully');
 }
 
-await bootstrap();
+bootstrap().catch((error) => {
+  console.error('[BOOT ERROR] NestJS failed to start:', error);
+  throw error;
+});
